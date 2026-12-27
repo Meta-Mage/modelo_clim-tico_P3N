@@ -113,3 +113,22 @@ def test_linea_sin_ensanchamiento_de_presion():
     assert np.all(np.isfinite(k))
     cerca = np.abs(nu - 1000.0) < 0.01
     assert np.allclose(k[cerca], 1e-20 * L.voigt(nu[cerca], 1000.0, 1e-3, 0.0), rtol=1e-6)
+
+
+@pytest.mark.skipif(not G.NB.HAY_NUMBA, reason="sin numba")
+@pytest.mark.parametrize("pedestal", [False, True])
+@pytest.mark.parametrize("banda,p,T", CASOS)
+def test_compilado_igual_que_numpy(banda, p, T, pedestal):
+    """4.1.0: el bucle compilado (fase52_generador_nb) da lo mismo que el de numpy, al nivel del redondeo, tambien con
+    lineas sin ensanchamiento de presion y con lineas fuera de la banda. La diferencia se compara con la suma de los
+    terminos sin pedestal: con el pedestal restado k puede quedar cerca de 0 por cancelacion."""
+    rng = np.random.default_rng(int(1000 * p) + int(T) + 1)
+    a, b = banda
+    lin = _lista(rng, 150, a - 30, b + 30)
+    lin["g_air"][::10] = 0.0
+    S, c, gL, aD = G.parametros(lin, T, p, 0.0, 1.0, 1.0, 18.0)
+    nu, _ = G.rejilla_adaptada(a, b, c, gL, aD)
+    ref = G.k_rapido(nu, S, c, gL, aD, quitar_pedestal=pedestal, compilado=False)
+    k = G.k_rapido(nu, S, c, gL, aD, quitar_pedestal=pedestal)
+    escala = G.k_rapido(nu, S, c, gL, aD, compilado=False) if pedestal else ref
+    assert np.all(np.isfinite(k)) and np.all(np.abs(k - ref) <= 1e-11 * escala)

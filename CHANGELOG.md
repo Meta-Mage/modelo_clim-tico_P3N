@@ -7,6 +7,20 @@ En cada entrada:
 - **Clima exportado** dice si cambia el clima que M3N exporta por defecto para H3N.
 - **Pruebas** es el número de pruebas automáticas que pasan; "no consta" si no está documentado.
 
+## [4.1.0] — 2026-12-27
+
+- Fase: 5.2 (radiación por bandas y nubes).
+- Clima exportado: no cambia (todo lo de la 5.2 sigue sin conectar).
+- Pruebas: 347 (14 nuevas).
+- MENOR (NOMENCLATURA §3): herramienta nueva. Las tablas k no cambian, salvo redondeo.
+
+### Añadido
+- `fase52_generador_nb.py`: los bucles sobre líneas del generador de tablas k, compilados con numba. Medido en el PC de Carlos con la prueba entera: casillas en 18 min en vez de 69, y diferencia relativa máxima de 1,9·10⁻¹⁵ con la versión de numpy, que se conserva como referencia (`DISENO_FASE_5.2.md` §7).
+- `herramientas/comparar_tablas_k.py`: compara dos carpetas de tablas k.
+
+### Cambiado
+- `herramientas/generar_tablas_k.py`: cada casilla guarda lo que tarda, y `--prueba` estima el total interpolando en la altura en vez de con la media de todas.
+
 ## [4.0.0] — 2026-12-27
 
 - Fase: 6.4 (P3N con el núcleo dinámico; con esta versión se cierra).

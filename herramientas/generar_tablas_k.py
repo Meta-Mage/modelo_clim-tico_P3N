@@ -230,9 +230,22 @@ def calcular(args_tarea):
                                                      mtckd, peso_fn=peso_fn, k_extra=k_extra)
     if not np.all(np.isfinite(k)):                 # nunca se guarda una casilla con NaN o infinitos
         raise RuntimeError(f"{gas}, banda {ib}, presion {ip}: k no finito (avisa a Claude)")
-    np.savez(fichero + ".tmp.npz", k=k, perdida=perdida)
+    np.savez(fichero + ".tmp.npz", k=k, perdida=perdida, segundos=time.time() - t0)
     os.replace(fichero + ".tmp.npz", fichero)
     return fichero, time.time() - t0
+
+
+def horas_estimadas(segundos, n_bandas):
+    """4.1.0: horas de proceso (de un solo hilo) de todas las casillas a partir de las de la prueba. segundos: dict
+    (gas, banda, indice de presion) -> s. En cada gas y banda se interpola en la altura (las casillas de presion alta
+    cuestan mucho mas que el resto, y la media de todas engaña); las bandas de la muestra representan a todas."""
+    total, bandas = 0.0, sorted({ib for _, ib, _ in segundos})
+    for g in sorted({g for g, _, _ in segundos}):
+        for ib in bandas:
+            ips = sorted(ip for gg, b, ip in segundos if (gg, b) == (g, ib))
+            if ips:
+                total += float(np.interp(np.arange(len(P_HPA)), ips, [segundos[g, ib, ip] for ip in ips]).sum())
+    return total * n_bandas / max(len(bandas), 1) / 3600.0
 
 
 def _barra(hechas, total, t0, hechas_ahora, que):
@@ -289,21 +302,27 @@ def main():
     hechas = sum(os.path.exists(os.path.join(dir_sal, "casillas_mapa", f"{g}_b{ib:02d}_p{ip:02d}.npz"))
                  for g, ib, ip, _, _ in lista)
     print(f"{len(lista)} casillas ({hechas} ya hechas); {a.hilos} hilos", flush=True)
-    t0, ahora, tiempos = time.time(), 0, []
+    t0, ahora = time.time(), 0
     with mp.get_context("spawn").Pool(a.hilos) as pool:
         for f, dt in pool.imap_unordered(calcular, [(a.hitran, a.salida, t, luz_dir) for t in lista]):
             hechas += 1
             if dt > 0:
                 ahora += 1
-                tiempos.append(dt)
             _barra(hechas, len(lista), t0, ahora, "casillas")
     print()
     if a.prueba:
         n_total = len(tareas(a.gases, list(range(len(todas))), False, luz))
-        media = float(np.mean(tiempos)) if tiempos else 0.0
-        print(f"PRUEBA: {media:.1f} s por casilla de media con {a.hilos} hilos en paralelo; el total ({n_total} casillas"
-              f" y {len(todas)} mapas) llevaria del orden de {n_total * media / a.hilos / 3600:.1f} h (orientativo: las bandas "
-              "difieren).")
+        seg = {}
+        for g, ib, ip, _, _ in lista:
+            with np.load(os.path.join(dir_sal, "casillas_mapa", f"{g}_b{ib:02d}_p{ip:02d}.npz")) as d:
+                if "segundos" in d.files:            # las hechas antes de la 4.1.0 no lo guardan
+                    seg[g, ib, ip] = float(d["segundos"])
+        if len(seg) < len(lista):
+            print("PRUEBA: hay casillas sin su tiempo (hechas con una version anterior): sin estimacion del total.")
+            return
+        print(f"PRUEBA: casillas de {min(seg.values()):.0f} a {max(seg.values()):.0f} s con {a.hilos} hilos en paralelo; las "
+              f"{n_total} del total llevarian del orden de {horas_estimadas(seg, len(todas)) / a.hilos:.1f} h, mas los "
+              f"{len(todas)} mapas (orientativo: las bandas difieren).")
         return
     # juntar
     import fase52_mapa as MP

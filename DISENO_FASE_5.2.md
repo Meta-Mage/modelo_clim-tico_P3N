@@ -284,7 +284,7 @@ Carlos delega las decisiones técnicas que no son de worldbuilding ni de princip
 - **Probado** (18 pruebas, `test_fase52_indices.py`): el archivo de datos; el hielo igual que la tabla de Warren y Brandt; el agua igual que sus datos en los nodos; la interpolación en temperatura; los saltos de las costuras, medidos; en el visible, β ≈ 157 m²/kg con r_e = 10 µm (Q_ext ≈ 2,09, la fórmula de Stephens); las fórmulas del promedio; y que el efecto de la temperatura va en el sentido que describen Rowe et al.
 - **Pendiente:** el radio efectivo de las gotas (depende de los aerosoles, ficha §6.4) y el hielo de las nubes (no esférico).
 
-**Coste estimado en el PC (orientativo):** del orden de **una noche** (~6–9 h con 11 hilos), dominada por el vapor. `--prueba` lo mide primero con 4 bandas y 3 alturas. Antes hay que volver a lanzar `descargar_hitran.py` para que escriba `isotopologos.json`; no repite la descarga.
+**Coste estimado en el PC (orientativo):** del orden de **una noche** (~6–9 h con 11 hilos), dominada por el vapor. `--prueba` lo mide primero con 4 bandas y 3 alturas. *(Medido el 27/12/2026: ~34–39 h con el código de la 4.0.0 y ~10,5 h más los mapas con el de la 4.1.0; ver abajo.)* Antes hay que volver a lanzar `descargar_hitran.py` para que escriba `isotopologos.json`; no repite la descarga.
 
 **El infrarrojo por bandas y el solapamiento de los gases (3.23.0, 13/10/2026):** `fase52_infrarrojo.py`, `fase52_referencia.py`, `fase52_mapa.py`, `herramientas/medir_solapamiento.py` y el generador nuevo.
 
@@ -481,6 +481,21 @@ Los errores están en fracción de la luz de la banda. La causa: los dos grupos 
   - **No se pueden meter los CCN de Andreae en las fórmulas del IFS:** las del IFS son ajustes con sus propios números de CCN (50 en el mar, 900 en tierra) y dan resultados sin sentido fuera de su rango. Hay que fijar directamente el número de gotas.
   - **Propuesta provisional, sin aprobar:** sobre tierra, como mucho el doble que sobre el mar, es decir, **~100 gotas/cm³** frente a las ~51 del mar (Andreae 2009). Falta una estimación directa publicada del número de gotas en nubes continentales sin contaminación (la Amazonia en la estación húmeda es la referencia habitual ⚠️).
   - No se pudo leer el resumen de Hamilton et al. 2014 (*PNAS*, ambientes de aerosol prístinos): la página de Europe PMC rechazó la petición por exceso de peticiones.
+
+**La prueba de las tablas del infrarrojo y el generador compilado (4.1.0, 27/12/2026; medido en el PC de Carlos, 11 hilos):**
+- **La prueba con el código de la 4.0.0** (4 bandas, 3 alturas): 60 casillas de 60, todas finitas. Los 4 mapas reparten los grupos igual que los de la prueba del 13/10 (3.23.0), y las 50 casillas que entonces eran válidas coinciden (diferencia relativa máxima 6·10⁻¹⁵): el fallo de los NaN solo afectó a 5 casillas de ozono. El metano entre 630 y 700 cm⁻¹ da 0 porque todas sus líneas quedan por debajo del umbral de T14 (absorción descartada: menos de 2,3·10⁻⁶ cm⁻¹).
+- **`fase52_generador_nb.py`:** los bucles sobre líneas de `k_rapido` compilados con numba, con las mismas fórmulas, las mismas líneas y el mismo perfil de Voigt (el de scipy). La versión de numpy se conserva (`compilado=False`) como referencia.
+- **Criterio, fijado antes de medir:** cada k a menos de 10⁻⁶ en relativo. **Resultado** (`herramientas/comparar_tablas_k.py`, la prueba entera rehecha desde cero): mapas idénticos y diferencia máxima de 1,9·10⁻¹⁵ en las 60 casillas.
+- **Tiempos:**
+
+| | 4.0.0 | 4.1.0 |
+|---|---|---|
+| 4 mapas | 37 min | 29 min |
+| 60 casillas | 69 min | 18 min |
+| La casilla más lenta | 62 min | 13 min |
+| Total estimado del infrarrojo (2880 casillas) | ~34–39 h | ~10,5 h, más los 16 mapas |
+
+- La estimación del total interpola ahora en la altura (cada casilla guarda sus segundos): las de presión alta cuestan mucho más y la media de todas engaña. Sigue siendo orientativa: extiende 4 bandas a 16.
 
 **Lo que queda pendiente de la 5.2, en orden:**
 - **El infrarrojo por bandas** con las tablas k y el dos flujos que ya tiene M3N (T5).

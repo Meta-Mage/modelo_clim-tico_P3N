@@ -144,7 +144,8 @@ Formato **MAYOR.MENOR.ARREGLO** ([semver.org](https://semver.org/lang/es/)), ada
 | — | v3.24.0 (sin etiqueta: incluida en la v3.25.0) | — | 5.2 |
 | — | v3.25.0 | acef532 | 5.2 |
 | — | v3.25.1 | 094e44c | 6.4 |
-| — | v4.0.0 | — | 6.4 |
+| — | v4.0.0 | 738c638 | 6.4 |
+| — | v4.1.0 | — | 5.2 |
 
 "—" en Commit significa que el hash no consta en los documentos. Se obtiene con `git rev-list -n1 <etiqueta>`.
 

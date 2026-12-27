@@ -27,6 +27,7 @@ import math
 
 import numpy as np
 
+import fase52_generador_nb as NB
 import fase52_lineas as L
 
 PASO_GRUESO = 0.02          # cm^-1 (T13)
@@ -94,21 +95,29 @@ def rejilla_adaptada(nu_a, nu_b, c, gL, aD):
     return nu, np.diff(bordes)
 
 
-def k_rapido(nu, S, c, gL, aD, corte=25.0, quitar_pedestal=False):
+def k_rapido(nu, S, c, gL, aD, corte=25.0, quitar_pedestal=False, compilado=True):
     """k(nu) en la rejilla fina nu (centros de intervalos iguales) con nucleo de Voigt y alas de Lorentz (T13).
     Las lineas fuera de la banda tambien contribuyen con sus alas si su centro esta a menos de 'corte' de ella.
     quitar_pedestal (T4, para el vapor con MT_CKD): a cada linea se le resta, en toda su ventana, su valor en el corte
     (alli Voigt = Lorentz: el Doppler es despreciable a 25 cm^-1). Es la definicion de MT_CKD: "the Lorentz line shape
     minus a pedestal ... defined as the Lorentz line shape value at +-25 cm-1 from the line center", y el continuo se
-    suma a esas contribuciones locales (hitran.org/mtckd, comprobado el 12/10/2026 ✅)."""
+    suma a esas contribuciones locales (hitran.org/mtckd, comprobado el 12/10/2026 ✅).
+    compilado: los bucles sobre lineas con numba (fase52_generador_nb, la misma cuenta); False, la version de numpy, que
+    se conserva como referencia de las pruebas y para cuando no hay numba."""
     nu = np.asarray(nu, dtype=float)
     k = np.zeros_like(nu)
     a, b = nu[0] - 0.5 * (nu[1] - nu[0]), nu[-1] + 0.5 * (nu[-1] - nu[-2])
     g0 = a - corte
     n_g = int(math.ceil((b - a + 2 * corte) / PASO_GRUESO)) + 1
     gruesa = g0 + np.arange(n_g) * PASO_GRUESO
-    k_alas = np.zeros(n_g)
     wV = semianchura_voigt(aD, gL)
+    if compilado and NB.HAY_NUMBA:
+        q = (c >= a - corte) & (c <= b + corte)
+        S, c, gL, aD = S[q], c[q], gL[q], aD[q]
+        ped = S * gL / math.pi / (corte * corte + gL * gL) if quitar_pedestal else np.zeros_like(S)
+        return NB.k_rapido(nu, gruesa, S, c, gL, aD, np.maximum(NUCLEO_SEMIANCHURAS * wV[q], NUCLEO_MIN), ped, corte,
+                           PASO_GRUESO, VOIGT_DOPPLERS)
+    k_alas = np.zeros(n_g)
     for ci, si, gl, ad, w in zip(c, S, gL, aD, wV):
         if ci < a - corte or ci > b + corte:
             continue

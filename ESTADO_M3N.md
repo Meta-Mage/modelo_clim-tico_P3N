@@ -8,7 +8,7 @@ Si algo de aquí contradice a un `DISENO_FASE_*.md` o al código, mandan ellos.
 
 | Repo | Carpeta | Versión | Cómo se comprobó |
 |---|---|---|---|
-| M3N | `~/Documentos/B3N/github/M3N` | **4.0.0** | Pruebas pasadas en el PC con Claude Code (27/12) |
+| M3N | `~/Documentos/B3N/github/M3N` | **4.1.0** | Pruebas pasadas en el PC con Claude Code (27/12) |
 | H3N | `~/Documentos/B3N/github/H3N` | **v0.2.5** | Probada en Firefox con los climas reales (27/12) |
 | C3N | `~/Documentos/B3N/github/C3N` | v0.9.5 ⚠️ | El último dato es del 11/10; no se miró el 27/12 |
 
@@ -73,10 +73,10 @@ Sol; tablas de la luz (T25) y `TablasLuz`; solapamiento de nubes y McICA (T23); 
 - La decisión 8 (cuánto tiempo de cálculo se acepta) se toma cuando haya algo conectado que medir.
 
 **Siguientes pasos, en orden (casi todos son cálculos largos en el PC, por las noches):**
-1. **Borrar la prueba vieja de las tablas** (`~/Documentos/B3N/datos/tablas_k`: la hizo la 3.23.0, con el fallo de
-   los NaN que corrige la 3.24.0) y repetir `python herramientas/generar_tablas_k.py --prueba` (~1 h; los mapas de
-   4 bandas tardaron 36 min). Su última línea («PRUEBA: …») estima el total; el cálculo completo del infrarrojo
-   probablemente ocupe varias noches (se puede cortar con Ctrl+C y relanzar: sigue donde lo dejó).
+1. ✅ La prueba de las tablas del infrarrojo (27/12, `DISENO_FASE_5.2.md` §7) y el generador compilado (4.1.0). El
+   cálculo completo, `python herramientas/generar_tablas_k.py`, son ~10,5 h más los mapas (se puede cortar con Ctrl+C y
+   relanzar: sigue donde lo dejó). **Se lanza después del paso 2**, por si su resultado obliga a cambiar el método. La
+   prueba del 13/10 está apartada en `~/Documentos/B3N/datos/tablas_k_prueba_3.23.0`: Carlos puede borrarla.
 2. `python herramientas/medir_solapamiento.py --interpolar --hilos 4`: el error real de T9 con las líneas de verdad.
 3. `python herramientas/descargar_luz.py` otra vez (bajará los dos modelos del Sol; sus nombres no se pudieron
    comprobar en el servidor ⚠️) y apuntar sus huellas en `descargar_luz.HUELLAS`; después

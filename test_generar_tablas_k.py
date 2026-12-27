@@ -156,3 +156,30 @@ def test_flujos_con_las_tablas_frente_al_linea_a_linea(tmp_path_factory, datos):
         # mismo resultado salvo el mapa, el promedio y la interpolacion (medido: -0,036 W/m2 al espacio y -0,041 al
         # suelo con 288 K; -0,018 y -0,033 con 255 K; en ~10 y ~18-29 W/m2)
         assert abs(U[0] - U0[0]) < 0.3 and abs(D[-1] - D0[-1]) < 0.3, (Ts, U[0] - U0[0], D[-1] - D0[-1])
+
+
+def test_horas_estimadas_por_altura():
+    """4.1.0: con las casillas de abajo mucho mas lentas, se interpola en la altura (no se usa la media de todas)."""
+    import generar_tablas_k as GT
+    n = len(GT.P_HPA)
+    seg = {("CO2", 3, 0): 3600.0, ("CO2", 3, 18): 0.0, ("CO2", 3, n - 1): 0.0}
+    assert np.isclose(GT.horas_estimadas(seg, 1), sum(1 - i / 18 for i in range(18)))
+    assert np.isclose(GT.horas_estimadas(seg, 16), 16 * GT.horas_estimadas(seg, 1))
+
+
+def test_comparar_tablas(tmp_path):
+    """4.1.0: comparar_tablas_k acepta el redondeo y rechaza un k distinto, un NaN, un mapa cambiado o una casilla de menos."""
+    import comparar_tablas_k as CT
+
+    def carpeta(nombre, k=1.0, grupo=0, casillas=("a", "b")):
+        d = tmp_path / nombre
+        (d / "mapas").mkdir(parents=True)
+        (d / "casillas_mapa").mkdir()
+        np.savez(d / "mapas" / "m.npz", nu=np.arange(3.0), dnu=np.ones(3), grupo=np.array([0, 0, grupo]), pesos=np.ones(1))
+        for c in casillas:
+            np.savez(d / "casillas_mapa" / f"{c}.npz", k=np.array([k, 0.0]), perdida=np.zeros(1))
+        return str(d)
+    ref = carpeta("ref")
+    assert CT.comparar(ref, carpeta("redondeo", k=1.0 + 1e-14))[0]
+    for i, malo in enumerate((dict(k=1.0 + 1e-5), dict(k=float("nan")), dict(grupo=1), dict(casillas=("a",)))):
+        assert not CT.comparar(ref, carpeta(f"malo{i}", **malo))[0], malo
