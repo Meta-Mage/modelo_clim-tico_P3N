@@ -497,6 +497,29 @@ Los errores están en fracción de la luz de la banda. La causa: los dos grupos 
 
 - La estimación del total interpola ahora en la altura (cada casilla guarda sus segundos): las de presión alta cuestan mucho más y la media de todas engaña. Sigue siendo orientativa: extiende 4 bandas a 16.
 
+**Criterio para dar por bueno el método T9 (MAPA) en el infrarrojo, fijado el 27/12/2026 ANTES de medir:** con HITRAN2020 completo (H₂O, CO₂, O₃, N₂O y CH₄) y MT_CKD, sumando las 16 bandas, en cada una de las tres columnas («ref», «tropical», «polar») y frente al línea a línea:
+- **Flujos:** error de los flujos ascendente y descendente de menos de **2 W/m² en todos los niveles**. Es el límite dentro del que quedan casi todos los errores de RRTMG, uno de los esquemas más usados, sin nubes y frente al línea a línea (Hogan y Matricardi 2020, *Geosci. Model Dev.* 13, 6501, §5 ✅).
+- **Calentamiento:** error cuadrático medio de menos de **0,15 K/día** entre el suelo y 4 hPa. Es el de ecCKD con 16 términos en todo el infrarrojo (Hogan y Matricardi 2022, §3 ✅); M3N usa 16 en cada banda.
+- Si no se cumple, no se lanza el cálculo de las tablas: se estudia el error y se revisa el método. No se ajusta ningún parámetro.
+- Las cifras de los artículos son de 50 perfiles terrestres y las de M3N de tres columnas de prueba: es una vara de medir, no una comparación directa.
+
+**Resultado de la medida (4.2.0, 27/12/2026; medido en el PC de Carlos con `herramientas/medir_metodo_k.py`, 2 h 32 min): el criterio SE CUMPLE.** Suma de las 16 bandas, errores en W/m² (calentamiento: K/día, error cuadrático medio hasta 4 hPa):
+
+| Columna | Método | al espacio | al suelo | peor nivel | calentamiento |
+|---|---|---|---|---|---|
+| «ref» | **MAPA** | −0,53 | +0,82 | 0,82 | 0,041 |
+| | PM+fr | +0,68 | −0,62 | 0,93 | 0,031 |
+| «tropical» | **MAPA** | −0,59 | +1,34 | 1,34 | 0,048 |
+| | PM+fr | +0,84 | −0,48 | 0,94 | 0,041 |
+| «polar» | **MAPA** | −0,94 | +1,28 | 1,28 | 0,022 |
+| | PM+fr | +0,23 | −0,89 | 0,89 | 0,013 |
+
+- **Dónde está el error de MAPA:** la banda del ozono (980–1080 cm⁻¹) da +0,84 al suelo en «tropical»; la de 500–630 cm⁻¹, +0,51 en «polar».
+- **Comparación con PM+fr:** es algo mejor que MAPA en los peores niveles, pero obligaría a rehacer las tablas con cada composición. Se mantiene T9: cumple el criterio y sus razones no cambian.
+- **T19, el factor de difusividad 1,66, frente a 4 ángulos** (los dos línea a línea): al suelo, −0,19 («ref»), **+1,87** («tropical») y +0,50 («polar»); peor calentamiento cuadrático medio, 0,056 K/día.
+- **Los dos errores juntos** (MAPA con 1,66 frente a línea a línea con 4 ángulos): al suelo, +0,63, **+3,21** y +1,77 W/m²; al espacio, −0,51, −0,68 y −0,93. En la columna tropical se suman en el mismo sentido y pasan de los 2 W/m². El criterio se fijó solo para T9, así que esto no lo incumple, pero **T19 queda por revisar** antes de conectar la radiación. Está en el dos flujos del modelo; por ver si hay que rehacer algo de las tablas, cuyo promedio también usa 1,66.
+- **Límites de la medida:** tres columnas sin nubes; no incluye la interpolación en la rejilla de las tablas (T15) ni el descarte de T14, que se medirán con las tablas terminadas.
+
 **Lo que queda pendiente de la 5.2, en orden:**
 - **El infrarrojo por bandas** con las tablas k y el dos flujos que ya tiene M3N (T5).
 - **Los datos:**

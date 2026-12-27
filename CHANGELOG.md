@@ -7,6 +7,17 @@ En cada entrada:
 - **Clima exportado** dice si cambia el clima que M3N exporta por defecto para H3N.
 - **Pruebas** es el número de pruebas automáticas que pasan; "no consta" si no está documentado.
 
+## [4.2.0] — 2026-12-27
+
+- Fase: 5.2 (radiación por bandas y nubes).
+- Clima exportado: no cambia (todo lo de la 5.2 sigue sin conectar).
+- Pruebas: 349 (2 nuevas).
+- MENOR (NOMENCLATURA §3): herramienta nueva.
+
+### Añadido
+- `herramientas/medir_metodo_k.py`: el error del método de las tablas k (T9) y del factor de difusividad (T19) frente al línea a línea, con todos los gases. Trabaja capa a capa: `medir_solapamiento.py` necesitaba hasta 18 GB por columna.
+- `DISENO_FASE_5.2.md` §7: el criterio, fijado antes de medir, y el resultado. T9 lo cumple (peor error de flujo, 1,34 W/m²). El factor 1,66 llega a 1,87 W/m² al suelo en la columna tropical y queda por revisar.
+
 ## [4.1.0] — 2026-12-27
 
 - Fase: 5.2 (radiación por bandas y nubes).
