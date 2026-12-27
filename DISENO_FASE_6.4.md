@@ -326,3 +326,22 @@ Cuatro climatologías exploratorias de 12 años (3.20.0, ~6,1–6,5 h cada una, 
 - **Asimetría:** doblar la difusión calienta los polos más de lo que enfría reducirla a la mitad. 🔶 Hipótesis, no comprobada: la realimentación del hielo marino (menos hielo, mar más oscuro, más luz absorbida). Se comprueba con el hielo de la sección D de la 3.22.0.
 
 **Consecuencia para la 4.0.0 (incertidumbre declarada):** el clima de P3N es robusto al océano entre los 50° de cada hemisferio (menos de 1 K); al polo de ~60°, la incertidumbre es de **varios grados, hasta más de 10 K**, hasta que M3N tenga corrientes (Fase 6.5). Coincide con lo sabido del modo Tierra (§4.2): una difusión no tiene la forma del transporte real del océano. La exportación y H3N lo dirán.
+
+---
+
+## 9. La 4.0.0 (27/12/2026)
+
+Carlos aprobó el criterio el 27/12/2026 a las 10:39 (`CRITERIO_4.0.0_P3N.md`). Lo previsto en §4.8 queda hecho: la exportación por defecto es la del núcleo (detalle en `DISENO_FASE_4.md` §6) y H3N v0.2.5 la muestra como oficial, con el modelo de 2 capas como «vista rápida» en su forma mínima (aprobada por Carlos el 27/12/2026; en §7.7 había quedado como idea).
+
+**Medido en el PC de Carlos:** las 31 series exportadas son idénticas a las del 13/10/2026 (`clima_dinamico_m3n.json`), con 21,58 °C de media global.
+
+**Cifras del océano que lleva la exportación.** Las de §8.6 comparan con la climatología de la 3.19.0 y solo miran una de cada dos filas. Estas comparan con la oficial (3.21.0) y miran todas (aire a 2 m, media anual por filas; PC de Carlos, 27/12/2026):
+
+| Prueba | Global | Máximo entre 50° S y 50° N | Máximo al polo de 60° |
+|---|---|---|---|
+| Difusión × 0,5 | −0,51 K | 0,47 K | −10,43 K (77,5° S) |
+| Difusión × 2 | +0,60 K | 0,68 K | +14,38 K (87,5° S) |
+| Capa de mezcla × 0,5 | −0,04 K | 0,16 K | −0,56 K (87,5° N) |
+| Capa de mezcla × 2 | −0,00 K | 0,10 K | −0,78 K (82,5° S) |
+
+El texto aprobado no cambia («menos de 1 K»; «hasta más de 10 K»). El cambio de la amplitud de las estaciones con la capa de mezcla (+0,71 y −0,42 K) es la media del planeta; por filas llega a +1,11 K (62,5° S, × 0,5; informe de la 3.21.0).

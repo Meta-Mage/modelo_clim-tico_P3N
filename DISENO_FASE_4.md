@@ -135,7 +135,7 @@ La diferencia, un paso de 15 minutos, es despreciable, pero se documenta.
 
 `python exportar_clima.py --dinamico` exporta la climatología de `clima_dinamico.py` (Fase 6.3, I16) con **el mismo formato** (`m3n-clima`, versión 1). Las claves de siempre tienen el mismo significado, pero ahora son **medias de N años** (30, la normal de la OMM). Las nuevas **solo se añaden**, como prevé la regla de versiones del §3, así que la versión del formato no cambia. **Comprobado:** H3N v0.2.1 lee el archivo nuevo sin cambios (`clima.cargar`, `resumen`, `dia`, `celda`).
 
-**Mientras no sea el clima oficial** (la 4.0.0, con la Fase 6.4; decisión de Carlos del 09/10/2026), se escribe en `~/Documentos/B3N/clima_activo/clima_dinamico_m3n.json`, no en el oficial (`clima_activo_m3n.json`). Con `--activo` se escribe en el oficial. **Desde H3N v0.2.2** (con M3N 3.17.0), H3N muestra este archivo como segunda fuente, marcada como provisional, con vistas de precipitación, viento y humedad. La 3.17.0 garantiza además que el JSON no lleva NaN (`null` en su lugar). La exportación **rechaza** una climatología hecha con otro mapa: `resultado.pkl` guarda desde la 3.16.0 la huella del mapa con el que se simuló.
+*(Hasta la 4.0.0; desde ella, §6.)* **Mientras no sea el clima oficial** (la 4.0.0, con la Fase 6.4; decisión de Carlos del 09/10/2026), se escribe en `~/Documentos/B3N/clima_activo/clima_dinamico_m3n.json`, no en el oficial (`clima_activo_m3n.json`). Con `--activo` se escribe en el oficial. **Desde H3N v0.2.2** (con M3N 3.17.0), H3N muestra este archivo como segunda fuente, marcada como provisional, con vistas de precipitación, viento y humedad. La 3.17.0 garantiza además que el JSON no lleva NaN (`null` en su lugar). La exportación **rechaza** una climatología hecha con otro mapa: `resultado.pkl` guarda desde la 3.16.0 la huella del mapa con el que se simuló.
 
 | Bloque | Clave | Forma | Unidad |
 |---|---|---|---|
@@ -159,3 +159,25 @@ Además, en `simulacion` van `nivel_modelo` (núcleo dinámico, 20 capas, ciclo 
 - las claves obligatorias están todas;
 - la exportación rechaza otro mapa;
 - H3N v0.2.1 la carga y sirve el resumen, los días y las celdas (con las claves nuevas en `dia` y `celda`).
+
+---
+
+## 6. El clima oficial es el del núcleo (M3N 4.0.0, 27/12/2026)
+
+Decisión de Carlos del 27/12/2026 (`CRITERIO_4.0.0_P3N.md`). El formato sigue siendo `m3n-clima` versión 1: solo se añaden claves.
+
+| Orden | Qué escribe | Dónde (`~/Documentos/B3N/clima_activo/`) |
+|---|---|---|
+| `python exportar_clima.py` | **Clima oficial:** la climatología de `outputs/clima_dinamico/p3n_3.21.0` (constante `CLIMATOLOGIA_OFICIAL`) | `clima_activo_m3n.json` |
+| `… --carpeta RUTA` | Oficial, desde otra climatología | `clima_activo_m3n.json` |
+| `… --dos-capas` | **Vista rápida:** el modelo de 2 capas | `clima_2capas_m3n.json` |
+| `… --salida RUTA` | Lo mismo, en otro archivo | RUTA |
+
+**Qué no puede ser oficial** (`motivos_no_oficial`): una prueba de sensibilidad, una climatología exploratoria (menos de 30 años), sin equilibrio, con deriva o sin comprobarla, o de otro mapa. En esos casos el archivo anterior no se toca. El modelo de 2 capas tampoco se puede escribir en el oficial. `--dinamico` y `--activo` se retiran: si se usan, un mensaje lo explica.
+
+**Claves nuevas y cambiadas en el clima con el núcleo:**
+- `incertidumbre.oceano`: el texto aprobado (criterio, apartado D) y sus cifras. `orientativa` es `true` si el clima es de otro mapa que el de la medida (pizarra1).
+- `provisional`: la lista de lo que falta (nubes, corrientes, ondas de gravedad y, si el mapa no tiene, relieve).
+- `climatologia.equilibrio`: en una climatología continuada es el **heredado** de la de origen (15 años, convergido, `heredado: true`). Antes salían los 45 años simulados y `convergido: false`, porque la continuada no lo vuelve a buscar. Lo mismo en `simulacion.anos_hasta_convergencia`.
+- `climatologia.continuada_desde.carpeta`: solo el nombre, no la ruta del PC.
+- `simulacion.nivel_modelo`: también en la vista rápida, que dice que no es el clima oficial.

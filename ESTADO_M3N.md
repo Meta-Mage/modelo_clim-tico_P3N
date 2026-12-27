@@ -8,8 +8,8 @@ Si algo de aquí contradice a un `DISENO_FASE_*.md` o al código, mandan ellos.
 
 | Repo | Carpeta | Versión | Cómo se comprobó |
 |---|---|---|---|
-| M3N | `~/Documentos/B3N/github/M3N` | **3.25.1** (solo documentación; el modelo es el de la 3.25.0, commit `acef532`, etiqueta `v3.25.0`) | La 3.25.0: salida pegada por Carlos (316 passed, 3 skipped) y push a GitHub. La 3.25.1: pruebas pasadas con Claude Code en el PC |
-| H3N | `~/Documentos/B3N/github/H3N` | **v0.2.4** | `git describe --tags` en el PC, sin cambios pendientes |
+| M3N | `~/Documentos/B3N/github/M3N` | **4.0.0** | Pruebas pasadas en el PC con Claude Code (27/12) |
+| H3N | `~/Documentos/B3N/github/H3N` | **v0.2.5** | Probada en Firefox con los climas reales (27/12) |
 | C3N | `~/Documentos/B3N/github/C3N` | v0.9.5 ⚠️ | El último dato es del 11/10; no se miró el 27/12 |
 
 - La 3.24.0 **no tiene commit ni etiqueta propios**: los paquetes 037 (3.24.0) y 038 (3.25.0) se aplicaron seguidos
@@ -22,9 +22,8 @@ Si algo de aquí contradice a un `DISENO_FASE_*.md` o al código, mandan ellos.
 
 ## 2. Qué hace el modelo hoy
 
-- **Clima oficial exportado** (`clima_activo_m3n.json`): todavía el modelo de 2 capas, mapa pizarra1, 14,45 °C.
-- **Clima del núcleo dinámico (I16)**, exportado aparte (`clima_dinamico_m3n.json`, 114,8 MB, con las medias zonales
-  para la vista Circulación de H3N): la climatología de la 3.21.0 (30 años, continuada desde la de la 3.19.0),
+- **Vista rápida** (`clima_2capas_m3n.json`): el modelo de 2 capas, mapa pizarra1, 14,45 °C.
+- **Clima oficial desde la 4.0.0** (`clima_activo_m3n.json`, 114,8 MB): el del núcleo dinámico (I16), la climatología de la 3.21.0 (30 años, continuada desde la de la 3.19.0),
   **21,58 °C**. Análisis: `outputs/analisis_p3n_3.21.0/informe.txt` (13/10, 16:25).
 - **P3N** (DISENO_FASE_6.4.md §2): día de 19,84 h (71 424 s), año de 326,75 días de P3N, e = 0,046, inclinación 1,7°
   (las estaciones las manda la distancia a S3N, en los dos hemisferios a la vez), 1 bar de aire seco, S3N 0,874 M☉,
@@ -37,27 +36,23 @@ Si algo de aquí contradice a un `DISENO_FASE_*.md` o al código, mandan ellos.
 | Fase | Contenido | Estado |
 |---|---|---|
 | 6.3 | Acoplamiento física–núcleo (I16) + validación Tierra | ✅ cerrada (11/10) |
-| 6.4 | P3N con el núcleo → **4.0.0** (clima oficial provisional, sin nubes) | 🟡 criterio aprobado el 27/12; falta el trabajo de la 4.0.0 (§4) |
+| 6.4 | P3N con el núcleo → **4.0.0** (clima oficial provisional, sin nubes) | ✅ cerrada (27/12): la 4.0.0 (§4) |
 | 5.2 | Nubes y radiación por bandas; después, recalibrar la estrella | 🟡 piezas hechas y probadas, sin conectar (§5) |
 | 6.6 | Arrastre de ondas de gravedad | ⏳ después de la 5.2 |
 | 6.5 | Corrientes oceánicas | ⏳ |
 | 7.1 / 7.2 | Clima y bioma de cada celda; su efecto en la superficie | ⏳ |
 | 9 | Barrido final de parámetros | ⏳ |
 
-Orden acordado: 6.4 (4.0.0) → 5.2 → recalibrar S3N (5.0.0) → 6.6 → 6.5 → 7.1/7.2 → 9.
+Orden acordado: 6.4 (4.0.0, hecha) → **5.2 (la siguiente)** → recalibrar S3N (5.0.0) → 6.6 → 6.5 → 7.1/7.2 → 9.
 
-## 4. SIGUIENTE TAREA: la 4.0.0
+## 4. La 4.0.0 (hecha el 27/12/2026)
 
-- **Criterio aprobado** por Carlos el 27/12/2026, 10:39, siguiendo la recomendación de la IA:
-  `CRITERIO_4.0.0_P3N.md` (las cifras, comprobadas contra el informe de la 3.21.0 el 27/12).
-- **Qué hay que hacer** (`DISENO_FASE_6.4.md` §4.8):
-  1. `exportar_clima.py`: la exportación **por defecto** pasa a ser la del núcleo (hoy, con `--dinamico --activo`); el
-     modelo de 2 capas sigue disponible. La exportación lleva la incertidumbre del océano (la sensibilidad, §8.6, y el
-     texto del criterio, apartado D).
-  2. Versión MAYOR **4.0.0**: CHANGELOG, README, NOMENCLATURA y los documentos de la 6.4 lo dicen.
-  3. **H3N**: el selector de fuente (defecto 6 de `AUDITORIA_H3N_EXPLORAR.md`, en el repo de H3N) pasa a «oficial
-     (núcleo)»; el modelo de 2 capas, si se ofrece, como «vista rápida» marcada (idea anotada, no prioritaria, §7.7).
-  4. Exportar de verdad el clima oficial nuevo en el PC y comprobarlo en H3N.
+- Criterio aprobado por Carlos el 27/12/2026 (`CRITERIO_4.0.0_P3N.md`). Qué cambió: `DISENO_FASE_6.4.md` §9 y
+  `DISENO_FASE_4.md` §6.
+- El clima oficial anterior (2 capas, 05/10) está copiado en `~/Documentos/B3N/clima_activo/copias/`.
+  `clima_dinamico_m3n.json` (13/10) ya no lo lee nadie: Carlos puede borrarlo.
+- **Con un mapa nuevo:** `clima_dinamico.py --carpeta …` (varias horas) y `exportar_clima.py --carpeta …`; mientras
+  tanto, `exportar_clima.py --dos-capas` (minutos).
 - **Lo que sigue siendo provisional** y debe decirse: sin nubes (5.2), sin corrientes (6.5), sin ondas de gravedad
   (6.6), pizarra1 sin relieve; P3N sale ~7 K más cálido que lo buscado, y se corrige en la 5.2 recalibrando S3N.
 
@@ -114,6 +109,7 @@ error «año de 270 días y meses de 22,5 días»; el año de P3N son 326,75 dí
 
 ## 7. Preguntas abiertas
 
+- `AUDITORIA_H3N_EXPLORAR.md`, que cita el README de H3N, no está en el PC (buscado en `~/Documentos/B3N` el 27/12).
 - ¿Debe ser público el repositorio de M3N?
 - Las de la Fase 5.2 (§5) y las heredadas de los briefings del 08/10 y 11/10 (sección 5), entre ellas: relieve de
   pizarra1 en C3N; desglose del error de la dinámica; humedad relativa de la troposfera libre.

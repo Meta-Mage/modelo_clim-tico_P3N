@@ -7,6 +7,30 @@ En cada entrada:
 - **Clima exportado** dice si cambia el clima que M3N exporta por defecto para H3N.
 - **Pruebas** es el número de pruebas automáticas que pasan; "no consta" si no está documentado.
 
+## [4.0.0] — 2026-12-27
+
+- Fase: 6.4 (P3N con el núcleo dinámico; con esta versión se cierra).
+- Clima exportado: **cambia.** El oficial pasa del modelo de 2 capas (14,45 °C de media global) a la climatología de 30 años con el núcleo dinámico (21,58 °C), con lluvia, viento, humedad y circulación. Provisional: sin nubes, corrientes ni arrastre de ondas de gravedad. Las simulaciones no cambian: es la climatología de la 3.21.0.
+- Pruebas: 333 (14 nuevas).
+- MAYOR (NOMENCLATURA §3): cambia el modelo que produce el clima oficial. Aprobado por Carlos el 27/12/2026 (`CRITERIO_4.0.0_P3N.md`). Necesita H3N v0.2.5.
+
+### Añadido
+- `exportar_clima.py`: `--dos-capas` (vista rápida, en `clima_2capas_m3n.json`) y `--salida RUTA`.
+- Exportación: `incertidumbre` (el océano, con el texto y las cifras del criterio) y `provisional` (`DISENO_FASE_4.md` §6).
+- `test_exportar_clima.py`.
+
+### Cambiado
+- `exportar_clima.py` exporta por defecto la climatología con el núcleo como clima oficial, y rechaza las que no pueden serlo (exploratorias, de sensibilidad, sin equilibrio, con deriva o de otro mapa).
+- `analizar_p3n.py`: la sección C compara con el archivo de 2 capas, no con el oficial (que ya es el del núcleo).
+- `NOMENCLATURA.md`: los paquetes `.sh` quedan retirados y las fases, al día. `CLAUDE.md`: modo automático.
+
+### Corregido
+- La exportación de una climatología continuada decía «45 años, no convergido»; ahora, el equilibrio heredado (15 años). Ya no lleva la ruta del PC de la climatología de origen.
+- Las cifras de la incertidumbre del océano, con todas las filas y frente a la climatología oficial (`DISENO_FASE_6.4.md` §9).
+
+### Retirado
+- `exportar_clima.py --dinamico` y `--activo` (un mensaje dice qué usar).
+
 ## [3.25.1] — 2026-12-27
 
 - Fase: 6.4 (criterio de la 4.0.0) y documentación general.

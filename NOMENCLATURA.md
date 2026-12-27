@@ -48,17 +48,17 @@ Es el esquema estándar de gestión de proyectos (WBS, *work breakdown structure
 | 2 | Atmósfera y transporte de calor | — | — | — | — |
 | 2.1 | Transporte horizontal de calor (difusión) y suelo de varias capas | ✅ | v2.2.0 | — (README) | Fase 2 |
 | 2.2 | Atmósfera de 2 capas, calor sensible, convección, aire a 2 m | ✅ | v2.2.1, v2.2.2 | `DISENO_FASE_2.2.md` | Fase 2b |
-| 2.3 | Atmósfera de N (20) capas en sigma | 🔧 (I10) | v3.0.0 | `DISENO_FASE_2.3.md` | Fase 8 (adelantada), "v3.0" |
+| 2.3 | Atmósfera de N (20) capas en sigma | ✅ con el núcleo (I10) | v3.0.0 | `DISENO_FASE_2.3.md` | Fase 8 (adelantada), "v3.0" |
 | 3 | Hielo marino termodinámico | ✅ | v2.3.0 | `DISENO_FASE_3.md` | Fase 3 |
 | 4 | Exportación del clima (`m3n-clima`) y registro horario | ✅ | v2.4.0, v2.4.1 | `DISENO_FASE_4.md` | Fase 4 |
 | 5 | Agua y nubes (plan general) | — | — | `DISENO_FASE_5.md` | Fase 5 |
-| 5.1 | Ciclo del agua (vapor, lluvia, nieve, suelo, convección húmeda) | 🔧 (I11–I14; I15 prototipo) | v3.1.0 | `DISENO_FASE_5.1.md` | Fase 5a, "v3.1" |
+| 5.1 | Ciclo del agua (vapor, lluvia, nieve, suelo, convección húmeda) | ✅ con el núcleo (I11–I14); I15, prototipo apagado | v3.1.0 | `DISENO_FASE_5.1.md` | Fase 5a, "v3.1" |
 | 5.2 | Nubes y radiación (con el vapor radiativo); después, recalibrar la estrella | 🟡 diseño | v3.21.0 – | `DISENO_FASE_5.2.md` | Fase 5b (y la radiación por bandas de la antigua Fase 8) |
 | 6 | Circulación (plan general del motor de vientos propio) | — | — | `DISENO_FASE_6.md` | Fase 6 |
 | 6.1 | Una capa de fluido sobre la esfera (aguas someras) | 🔧 cerrada | v3.1.0 | `DISENO_FASE_6.1.md` | 6.1 |
-| 6.2 | Núcleo dinámico seco de 20 capas | 🔧 cerrada | v3.1.0 – v3.3.0 | `DISENO_FASE_6.2.md` | 6.2 |
+| 6.2 | Núcleo dinámico seco de 20 capas | ✅ | v3.1.0 – v3.3.0 | `DISENO_FASE_6.2.md` | 6.2 |
 | 6.3 | Núcleo + física de M3N (I16) y validación en modo Tierra | ✅ | v3.3.0 – v3.19.0 (salvo la v3.12.1, sin fase) | `DISENO_FASE_6.3.md` | 6.3 |
-| 6.4 | P3N con el núcleo dinámico (clima oficial) | 🟡 | v3.19.0 – | `DISENO_FASE_6.4.md` | 6.4 |
+| 6.4 | P3N con el núcleo dinámico (clima oficial) | ✅ | v3.19.0 – v4.0.0 | `DISENO_FASE_6.4.md` | 6.4 |
 | 6.5 | Corrientes oceánicas | ⏳ | — | — | Fase 6b |
 | 6.6 | Arrastre de ondas de gravedad que conserva el momento (después de la 5.2) | ⏳ | — | — | (nueva, 09/10/2026; sustituye a la capa esponja prevista en `DISENO_FASE_6.3.md` §6.4) |
 | 7 | Biomas | — | — | — | Fase 7 |
@@ -138,7 +138,13 @@ Formato **MAYOR.MENOR.ARREGLO** ([semver.org](https://semver.org/lang/es/)), ada
 | — | v3.18.1 | a314970 | 6.3 |
 | — | v3.19.0 | 2788ad5 | 6.3 y 6.4 |
 | — | v3.20.0 | b410f68 | 6.3 y 6.4 |
-| — | v3.21.0 | — | 6.4 y 5.2 |
+| — | v3.21.0 | acea81f | 6.4 y 5.2 |
+| — | v3.22.0 | e362b99 | 6.4 y 5.2 |
+| — | v3.23.0 | a05ae5a | 5.2 |
+| — | v3.24.0 (sin etiqueta: incluida en la v3.25.0) | — | 5.2 |
+| — | v3.25.0 | acef532 | 5.2 |
+| — | v3.25.1 | 094e44c | 6.4 |
+| — | v4.0.0 | — | 6.4 |
 
 "—" en Commit significa que el hash no consta en los documentos. Se obtiene con `git rev-list -n1 <etiqueta>`.
 
@@ -157,7 +163,9 @@ Formato **MAYOR.MENOR.ARREGLO** ([semver.org](https://semver.org/lang/es/)), ada
 - Mensaje del commit de una versión: `M3N X.Y.Z: <resumen en una línea>`.
 - Todo va a la rama `master`.
 
-### 4.3 Paquetes (scripts de parche)
+### 4.3 Paquetes (scripts de parche) — retirados el 27/12/2026
+
+Desde el 27/12/2026 no hay paquetes: se trabaja en el repositorio con Claude Code. El orden de una versión es: cambios, pruebas, revisión del `git diff`, commit, etiqueta y subida (la etiqueta, una a una). Lo que sigue describe los paquetes 01–038 y se conserva como historia.
 
 - **Nombre:** `NNN_M3N_X.Y.Z_desde_A.B.C.sh`.
   - `NNN` es el orden de entrega, con **tres cifras** (021, 022…), para que se ordene bien también por encima de 99.
@@ -287,7 +295,7 @@ Formato estándar [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/), d
 - **Una versión nueva:**
   1. decidir MAYOR, MENOR o ARREGLO (tabla 3);
   2. actualizar `VERSION`, la línea del README y una entrada nueva arriba en `CHANGELOG.md`;
-  3. crear el paquete `NNN_M3N_X.Y.Z_desde_A.B.C.sh`;
+  3. pasar las pruebas y revisar el `git diff`;
   4. hacer el commit y la etiqueta como en 4.1–4.2.
 - **Un interruptor nuevo:**
   1. darle el siguiente número (I17…), apagado;

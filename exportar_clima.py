@@ -1,12 +1,16 @@
 # exportar_clima.py -- Fase 4 de M3N (v2.4): exportacion estructurada del
 # clima para H3N y otras herramientas.
 #
-# Uso:  python exportar_clima.py
+# Uso (4.0.0, DISENO_FASE_4.md §6):
+#     python exportar_clima.py                  # clima OFICIAL: la climatologia con el nucleo dinamico (CLIMATOLOGIA_OFICIAL)
+#     python exportar_clima.py --carpeta RUTA   # oficial, desde otra climatologia de clima_dinamico.py
+#     python exportar_clima.py --dos-capas      # vista rapida: el modelo de 2 capas, simulado (o de la cache)
+#     ... --salida RUTA                         # en otro archivo (admite pruebas exploratorias y de sensibilidad)
 #
-# Simula (o recupera de la cache) el clima del MAPA ACTIVO de C3N y lo
-# escribe en:
-#     ~/Documentos/B3N/clima_activo/clima_activo_m3n.json
-# (simetrico al puente de entrada, ~/Documentos/B3N/mapa_activo/).
+# Siempre con el MAPA ACTIVO de C3N. Escribe en ~/Documentos/B3N/clima_activo/ (simetrico al puente de
+# entrada, ~/Documentos/B3N/mapa_activo/):
+#     clima_activo_m3n.json     el clima oficial, el que lee H3N
+#     clima_2capas_m3n.json     la vista rapida de 2 capas
 #
 # ================================================================
 # FORMATO "m3n-clima", version_formato 1
@@ -30,15 +34,11 @@
 #
 # La documentacion completa del formato esta en DISENO_FASE_4.md.
 #
-# 3.16.0 (DISENO_FASE_4.md §6; DISENO_FASE_6.3.md §6.18): exportacion de la CLIMATOLOGIA con el nucleo
-# dinamico (I16), resultado de "python clima_dinamico.py":
-#     python exportar_clima.py --dinamico            # P3N, carpeta outputs/clima_dinamico/p3n_dos_capas
-#     python exportar_clima.py --dinamico --carpeta RUTA
-# Mismo formato (m3n-clima v1) con CLAVES NUEVAS (las existentes no cambian): medias de N años, lluvia,
-# nieve, evaporacion, viento y humedad de la capa baja, extremos absolutos de los N años, desviacion entre
-# años, campos anuales y la climatologia (años, error, deriva, procedencia). Mientras no sea el clima oficial
-# (4.0.0, Fase 6.4), se escribe en ~/Documentos/B3N/clima_activo/clima_dinamico_m3n.json, NO en el que lee H3N;
-# con --activo se escribe en el oficial (lo que hara la 4.0.0).
+# 3.16.0 (DISENO_FASE_4.md §5; DISENO_FASE_6.3.md §6.18): la CLIMATOLOGIA con el nucleo dinamico (I16) va en el
+# mismo formato (m3n-clima v1) con CLAVES NUEVAS (las existentes no cambian): medias de N años, lluvia, nieve,
+# evaporacion, viento y humedad de la capa baja, extremos absolutos de los N años, desviacion entre años, campos
+# anuales y la climatologia (años, error, deriva, procedencia).
+# 4.0.0 (Fase 6.4): es el clima oficial. Lleva ademas su incertidumbre por el oceano y lo que tiene de provisional.
 
 import hashlib
 import json
@@ -65,7 +65,26 @@ SIN_DATO = -32768
 
 CARPETA_SALIDA = os.path.expanduser(os.path.join("~", "Documentos", "B3N", "clima_activo"))
 RUTA_SALIDA = os.path.join(CARPETA_SALIDA, "clima_activo_m3n.json")
-RUTA_SALIDA_DINAMICO = os.path.join(CARPETA_SALIDA, "clima_dinamico_m3n.json")     # 3.16.0, hasta la 4.0.0
+RUTA_SALIDA_DOS_CAPAS = os.path.join(CARPETA_SALIDA, "clima_2capas_m3n.json")      # 4.0.0: vista rapida
+CLIMATOLOGIA_OFICIAL = "p3n_3.21.0"      # 4.0.0: carpeta de outputs/clima_dinamico/ del clima oficial (CRITERIO_4.0.0_P3N.md)
+
+# 4.0.0: la incertidumbre del oceano (criterio D; CRITERIO_4.0.0_P3N.md y DISENO_FASE_6.4.md §8.6 y §9), medida con cuatro
+# climatologias de 12 años sobre UN mapa: con otro es solo orientativa (incertidumbre()).
+INCERTIDUMBRE_OCEANO = {
+    "texto": "Entre 50° S y 50° N, el clima de P3N depende poco de los valores del océano (menos de 1 K). Al polo de 60°, "
+             "la incertidumbre es de varios grados, hasta más de 10 K, y el hielo marino del sur es muy incierto: según el "
+             "océano, va de no existir a el doble, hasta que M3N tenga corrientes (Fase 6.5). La capa de mezcla cambia la "
+             "amplitud de las estaciones en menos de 1 K.",
+    "metodo": "difusion del oceano y capa de mezcla a la mitad y al doble; climatologias de 12 años menos la oficial (3.21.0, 30 años)",
+    "aire2m_global_K": {"difusion_x0.5": -0.51, "difusion_x2": 0.60, "capa_mezcla_x0.5": -0.04, "capa_mezcla_x2": 0.0},
+    "aire2m_50S_50N_max_K": 0.68, "aire2m_polar_max_K": 14.38,      # media anual por filas, todas las filas
+    "amplitud_estacional_media_K": {"capa_mezcla_x0.5": 0.71, "capa_mezcla_x2": -0.42},
+    "hielo_sur_max_millones_km2": {"oficial": 3.98, "difusion_x0.5": 8.01, "difusion_x2": 0.0},
+    "fuente": "M3N: CRITERIO_4.0.0_P3N.md (D) y DISENO_FASE_6.4.md §9",
+    "medida_con_mapa": {"nombre": "pizarra1", "huella": "851bc12fc081346f"},
+}
+PROVISIONAL = ["sin nubes (Fase 5.2): sale unos 7 K más cálido que lo buscado, y la estrella se recalibrará después",
+               "sin corrientes oceánicas (Fase 6.5)", "sin arrastre de ondas de gravedad (Fase 6.6)"]
 
 # 3.16.0: unidades de cada clave de las series (las de antes: C, y m en el hielo)
 UNIDADES = {
@@ -219,6 +238,38 @@ def construir_exportacion(r, tipo, altitud, nombre_mapa, datos_orbita, paso_tiem
     }
 
 
+def incertidumbre(huella):
+    """4.0.0: la incertidumbre por el oceano; 'orientativa' si el clima es de otro mapa que el de la medida."""
+    return {"oceano": {**INCERTIDUMBRE_OCEANO,
+                       "orientativa": huella != INCERTIDUMBRE_OCEANO["medida_con_mapa"]["huella"]}}
+
+
+def equilibrio_exportado(rc):
+    """4.0.0: el equilibrio de la climatologia. Una continuada (--continuar-desde) no lo vuelve a buscar: lo hereda de la
+    de origen, y clima_dinamico.py no la deja empezar si esa no lo alcanzo. (Antes salian los años simulados y
+    'convergido': false.)"""
+    e, o = rc["climatologia"]["equilibrio"], rc.get("origen")
+    if o:
+        return {"anos": int(o["anos_equilibrio_origen"]), "convergido": True, "heredado": True}
+    return {"anos": int(e["anos"]), "convergido": bool(e["convergido"]), "heredado": False}
+
+
+def motivos_no_oficial(rc):
+    """4.0.0: por que una climatologia no puede ser el clima oficial (lista vacia: puede)."""
+    c, motivos = rc["climatologia"], []
+    if any(v != 1.0 for v in (rc.get("sensibilidad") or {}).values()):
+        motivos.append("es una prueba de sensibilidad del oceano (DISENO_FASE_6.4.md §4.2)")
+    if c.get("exploratoria") or int(c["anos_promediados"]) < 30:
+        motivos.append(f"es exploratoria ({int(c['anos_promediados'])} años; la normal de la OMM son 30)")
+    if not equilibrio_exportado(rc)["convergido"]:
+        motivos.append("no llego al equilibrio")
+    if not c.get("deriva"):
+        motivos.append("no tiene la comprobacion de deriva")
+    elif c["deriva"].get("hay_deriva"):
+        motivos.append("tiene deriva")
+    return motivos
+
+
 def construir_exportacion_dinamica(rc, tipo, altitud, nombre_mapa, datos_orbita, paso_tiempo):
     """3.16.0: la climatologia de clima_dinamico.py (resultado.pkl, media de N años con I16) en m3n-clima v1.
     Las claves de siempre tienen el mismo significado (ahora, medias de N años); las nuevas, en 'diario'
@@ -230,7 +281,8 @@ def construir_exportacion_dinamica(rc, tipo, altitud, nombre_mapa, datos_orbita,
                          "Vuelve a lanzar clima_dinamico.py con el mapa activo.")
     es_tierra = np.asarray(tipo) == TIERRA
     r = dict(rc)
-    r["anos"] = int(c["equilibrio"]["anos"])
+    equilibrio = equilibrio_exportado(rc)
+    r["anos"] = equilibrio["anos"]
     r["saltos"] = 0
     r["nieve_permanente_posible"] = F2B.nieve_permanente_posible(np.asarray(rc["reg_media"]), es_tierra)
     e = rc.get("energia")
@@ -283,7 +335,7 @@ def construir_exportacion_dinamica(rc, tipo, altitud, nombre_mapa, datos_orbita,
         "error_media_aire2m_max_K": finito(c["error_T_max_K"]), "error_media_precipitacion_max_mm_dia": finito(c["error_P_max_mm_dia"]),
         "deriva": {"hay_deriva": bool(dv.get("hay_deriva", False)), "metodo": dv.get("metodo"),
                    "aire2m_global_K_ano": finito(dv.get("global_T", {}).get("pendiente"))} if dv else None,
-        "equilibrio": {"anos": int(c["equilibrio"]["anos"]), "convergido": bool(c["equilibrio"]["convergido"])},
+        "equilibrio": equilibrio,
         "procedencia": c.get("procedencia", []),
         # 4.0.0 (DISENO_FASE_6.4.md §4.2): factores de la prueba de sensibilidad del oceano (1 y 1 = el modelo tal cual)
         "sensibilidad": {k: float(v) for k, v in (rc.get("sensibilidad") or {}).items()} or None,
@@ -297,6 +349,10 @@ def construir_exportacion_dinamica(rc, tipo, altitud, nombre_mapa, datos_orbita,
         out["climatologia"]["continuada_desde"] = {k: rc["origen"][k] for k in
                                                    ("carpeta", "ano_simulado", "anos_equilibrio_origen",
                                                     "anos_climatologia_origen", "sha256_estado")}
+        # 4.0.0: solo el nombre de la carpeta, no la ruta del PC
+        out["climatologia"]["continuada_desde"]["carpeta"] = os.path.basename(os.path.normpath(rc["origen"]["carpeta"]))
+    out["incertidumbre"] = incertidumbre(out["mapa"]["huella"])                     # 4.0.0
+    out["provisional"] = PROVISIONAL + ([] if np.any(np.asarray(altitud) > 0) else ["mapa sin relieve"])
     out["unidades"] = UNIDADES
     return out
 
@@ -347,45 +403,75 @@ def escribir_json_atomico(ruta, contenido):
     os.replace(temporal, ruta)
 
 
-if __name__ == "__main__":
+def carpeta_climatologia(carpeta=None):
+    """4.0.0: la carpeta que se pide o, por defecto, la de la climatologia oficial."""
+    return os.path.abspath(carpeta) if carpeta else os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "outputs", "clima_dinamico", CLIMATOLOGIA_OFICIAL)
+
+
+def main(argv=None):
     import argparse
     import pickle
     from puente_c3n import cargar_mapa_activo_de_c3n
     from temperatura import PASO_TIEMPO
 
     ap = argparse.ArgumentParser(description="Exporta el clima de M3N para H3N (formato m3n-clima v1)")
-    ap.add_argument("--dinamico", action="store_true", help="3.16.0: la climatologia con nucleo dinamico (I16)")
-    ap.add_argument("--carpeta", default=None, help="carpeta de clima_dinamico.py (por defecto la de P3N)")
-    ap.add_argument("--activo", action="store_true", help="con --dinamico: escribir en el clima que lee H3N")
-    args = ap.parse_args()
+    ap.add_argument("--dos-capas", action="store_true",
+                    help="el modelo de 2 capas (vista rapida), en su propio archivo: nunca es el clima oficial")
+    ap.add_argument("--carpeta", default=None, help=f"carpeta de clima_dinamico.py (por defecto, {CLIMATOLOGIA_OFICIAL})")
+    ap.add_argument("--salida", default=None, help="escribir en este archivo en vez de en el de H3N (admite climatologias "
+                                                   "exploratorias y pruebas de sensibilidad)")
+    ap.add_argument("--dinamico", action="store_true", help=argparse.SUPPRESS)      # retiradas en la 4.0.0
+    ap.add_argument("--activo", action="store_true", help=argparse.SUPPRESS)
+    args = ap.parse_args(argv)
+    if args.dinamico or args.activo:
+        sys.exit("--dinamico y --activo se retiraron en la 4.0.0: el clima del nucleo dinamico ya es el oficial "
+                 "(python exportar_clima.py). Para escribir en otro archivo, --salida RUTA.")
+    if args.dos_capas and args.carpeta:
+        sys.exit("--carpeta es de las climatologias con nucleo dinamico: no se usa con --dos-capas")
     if MODO_TIERRA:
         sys.exit("exportar_clima.py es para P3N (quita M3N_MODO=tierra)")
+    if args.dos_capas and args.salida and os.path.realpath(args.salida) == os.path.realpath(RUTA_SALIDA):
+        sys.exit("El modelo de 2 capas no puede escribirse en el clima oficial (4.0.0)")
+    if args.dos_capas:
+        datos_orbita = precalcular_orbita_cacheada(S3N_LUMINOSIDAD, INCLINACION_AXIAL_RAD, SEMIEJE_MAYOR)
+        tipo, altitud, nombre_mapa = cargar_mapa_activo_de_c3n()
+        print(f"Simulando mapa '{nombre_mapa}' con el modelo de 2 capas (si ya esta en cache, es instantaneo)...")
+        r = simular_fase2b_cacheada(datos_orbita, tipo, altitud, EMISIVIDAD, ALBEDO_POR_TIPO, INERCIA_POR_TIPO,
+                                    PROFUNDIDAD_OPTICA, float(D_DIFUSION_REFERENCIA), nombre_mapa=nombre_mapa)
+        exportacion = construir_exportacion(r, tipo, altitud, nombre_mapa, datos_orbita, PASO_TIEMPO)
+        exportacion["simulacion"]["nivel_modelo"] = "vista rapida: modelo de 2 capas (Fases 0-4); no es el clima oficial"
+        ruta = args.salida or RUTA_SALIDA_DOS_CAPAS
+        escribir_json_atomico(ruta, exportacion)
+        print(f"Vista rapida (2 capas) exportada en {ruta} ({os.path.getsize(ruta) / 1e6:.1f} MB)")
+        return
+    carpeta = carpeta_climatologia(args.carpeta)
+    f_res = os.path.join(carpeta, "resultado.pkl")
+    if not os.path.exists(f_res):
+        sys.exit(f"Falta {f_res}: hay que terminar antes 'python clima_dinamico.py --carpeta {carpeta}', o indicar otra "
+                 "climatologia con --carpeta.")
+    with open(f_res, "rb") as f:
+        rc = pickle.load(f)
+    if rc.get("mapa") is None:
+        sys.exit("Esta climatologia no dice con que mapa se hizo (es anterior a la 3.16.0): no se puede "
+                 "comprobar que sea la del mapa activo. Vuelve a lanzar clima_dinamico.py (si esta terminada, "
+                 "solo rehace el resumen y el resultado).")
+    ruta = args.salida or RUTA_SALIDA
+    if os.path.realpath(ruta) == os.path.realpath(RUTA_SALIDA):
+        motivos = motivos_no_oficial(rc)
+        if motivos:
+            sys.exit(f"La climatologia de {carpeta} no puede ser el clima oficial: " + "; ".join(motivos)
+                     + ". Con --salida RUTA se exporta a otro archivo.")
     datos_orbita = precalcular_orbita_cacheada(S3N_LUMINOSIDAD, INCLINACION_AXIAL_RAD, SEMIEJE_MAYOR)
     tipo, altitud, nombre_mapa = cargar_mapa_activo_de_c3n()
-    if args.dinamico:
-        carpeta = args.carpeta or os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs", "clima_dinamico",
-                                               "p3n_dos_capas")
-        f_res = os.path.join(carpeta, "resultado.pkl")
-        if not os.path.exists(f_res):
-            sys.exit(f"Falta {f_res}: hay que terminar antes 'python clima_dinamico.py'.")
-        with open(f_res, "rb") as f:
-            rc = pickle.load(f)
-        if args.activo and any(v != 1.0 for v in (rc.get("sensibilidad") or {}).values()):
-            sys.exit("Esta climatologia es una prueba de sensibilidad del oceano (DISENO_FASE_6.4.md §4.2): no puede ser "
-                     "el clima que lee H3N. Sin --activo se exporta aparte.")
-        if rc.get("mapa") is None:
-            sys.exit("Esta climatologia no dice con que mapa se hizo (es anterior a la 3.16.0): no se puede "
-                     "comprobar que sea la del mapa activo. Vuelve a lanzar clima_dinamico.py (si esta terminada, "
-                     "solo rehace el resumen y el resultado).")
+    try:
         exportacion = construir_exportacion_dinamica(rc, tipo, altitud, nombre_mapa, datos_orbita, PASO_TIEMPO)
-        ruta = RUTA_SALIDA if args.activo else RUTA_SALIDA_DINAMICO
-        escribir_json_atomico(ruta, exportacion)
-        print(f"Climatologia con nucleo dinamico exportada en {ruta} ({os.path.getsize(ruta) / 1e6:.1f} MB)"
-              + ("" if args.activo else " (no es el clima que lee H3N: eso sera la 4.0.0)"))
-        sys.exit(0)
-    print(f"Simulando mapa '{nombre_mapa}' (si ya esta en cache, es instantaneo)...")
-    r = simular_fase2b_cacheada(datos_orbita, tipo, altitud, EMISIVIDAD, ALBEDO_POR_TIPO, INERCIA_POR_TIPO,
-                                PROFUNDIDAD_OPTICA, float(D_DIFUSION_REFERENCIA), nombre_mapa=nombre_mapa)
-    exportacion = construir_exportacion(r, tipo, altitud, nombre_mapa, datos_orbita, PASO_TIEMPO)
-    escribir_json_atomico(RUTA_SALIDA, exportacion)
-    print(f"Clima exportado en {RUTA_SALIDA} ({os.path.getsize(RUTA_SALIDA) / 1e6:.1f} MB)")
+    except ValueError as e:
+        sys.exit(f"No se ha exportado nada (el clima anterior sigue igual): {e}")
+    escribir_json_atomico(ruta, exportacion)
+    print(f"Clima {'oficial ' if os.path.realpath(ruta) == os.path.realpath(RUTA_SALIDA) else ''}con nucleo dinamico "
+          f"exportado en {ruta} ({os.path.getsize(ruta) / 1e6:.1f} MB)")
+
+
+if __name__ == "__main__":
+    main()

@@ -11,7 +11,7 @@
 #   B'. la orientacion teorica: la anchura de la celula de Hadley del modo Tierra multiplicada por el factor de
 #      Held y Hou (1980) para el radio, la gravedad y la rotacion de P3N (solo parametros, §3), si se da la
 #      validacion del modo Tierra de la misma version (--referencia-tierra);
-#   C. la comparacion con el clima oficial de 2 capas (el json que lee H3N), si es del mismo mapa;
+#   C. la comparacion con el modelo de 2 capas (la vista rapida, exportar_clima.py --dos-capas), si es del mismo mapa;
 #   D. la sensibilidad al oceano (§4.2): diferencias con otras simulaciones de P3N (--comparar).
 #
 # 3.22.0:
@@ -31,7 +31,7 @@
 #     --carpeta RUTA            la de clima_dinamico (por defecto outputs/clima_dinamico/p3n_dos_capas)
 #     --sin-ano-extra           sin la parte de un año mas (radiacion, hielo, perfil, vientos)
 #     --referencia-tierra RUTA  carpeta de validar_i16.py del modo Tierra (campos.npz), para B'
-#     --clima-oficial RUTA      json del clima de 2 capas (por defecto el que lee H3N)
+#     --clima-oficial RUTA      json del clima de 2 capas (por defecto, el de exportar_clima.py --dos-capas)
 #     --comparar RUTA [RUTA..]  carpetas de otras simulaciones de P3N (sensibilidad al oceano)
 #     --dias N                  SOLO PARA PROBAR, con una carpeta de "clima_dinamico.py --dias N"
 # Resultado: informe.txt y campos.npz en outputs/analisis_p3n/. Diagnostico: no cambia nada del modelo.
@@ -512,25 +512,29 @@ def seccion_vientos(vientos, L, campos, ref_tierra=None):
 
 
 # ------------------------------------------------------------------------------------ C y D
-def seccion_c(L, T_zon, ruta_oficial, huella):
-    L.append("C. COMPARACION CON EL CLIMA OFICIAL DE 2 CAPAS (el json que lee H3N)")
-    if not ruta_oficial or not os.path.exists(ruta_oficial):
-        L.append(f"   no esta {ruta_oficial}: no se compara")
+def seccion_c(L, T_zon, ruta_dos_capas, huella):
+    L.append("C. COMPARACION CON EL MODELO DE 2 CAPAS (exportar_clima.py --dos-capas)")
+    if not ruta_dos_capas or not os.path.exists(ruta_dos_capas):
+        L.append(f"   no esta {ruta_dos_capas}: no se compara")
         L.append("")
         return
-    with open(ruta_oficial, encoding="utf-8") as fh:
+    with open(ruta_dos_capas, encoding="utf-8") as fh:
         d = json.load(fh)
+    if "climatologia" in d:          # 4.0.0: el clima oficial ya es el del nucleo (no compararlo consigo mismo)
+        L.append(f"   {ruta_dos_capas} es un clima con nucleo dinamico, no el de 2 capas: no se compara")
+        L.append("")
+        return
     if d.get("mapa", {}).get("huella") != huella:
-        L.append(f"   el clima oficial es de otro mapa ({d.get('mapa', {}).get('nombre')}): no se compara")
+        L.append(f"   el clima de 2 capas es de otro mapa ({d.get('mapa', {}).get('nombre')}): no se compara")
         L.append("")
         return
     from exportar_clima import leer_serie
     T_of = leer_serie(d["diario"]["aire2m_media"])
     T_of = T_of.reshape(T_of.shape[0], FILAS, COLUMNAS).mean(axis=(0, 2))
     L.append(f"   M3N {d.get('m3n', {}).get('version')} ({d.get('simulacion', {}).get('nivel_modelo', '2 capas')})")
-    L.append(f"   Aire a 2 m global: oficial {media_filas(T_of):6.2f} C | con nucleo {media_filas(T_zon):6.2f} C | "
+    L.append(f"   Aire a 2 m global: 2 capas {media_filas(T_of):6.2f} C | con nucleo {media_filas(T_zon):6.2f} C | "
              f"diferencia {media_filas(T_zon) - media_filas(T_of):+5.2f}")
-    L.append("   Por filas: lat | oficial | con nucleo | diferencia")
+    L.append("   Por filas: lat | 2 capas | con nucleo | diferencia")
     for i in range(FILAS):
         L.append(f"     {LAT[i]:+5.1f} | {T_of[i]:7.2f} | {T_zon[i]:7.2f} | {T_zon[i] - T_of[i]:+6.2f}")
     L.append("")
@@ -609,7 +613,7 @@ def seccion_d(L, rc, carpetas, tipo, cal=None):
 # ------------------------------------------------------------------------------------ main
 def main():
     from puente_c3n import cargar_mapa_activo_de_c3n
-    from exportar_clima import huella_mapa, RUTA_SALIDA
+    from exportar_clima import huella_mapa, RUTA_SALIDA_DOS_CAPAS
     import validar_i16 as V
     carpeta = args.carpeta or os.path.join("outputs", "clima_dinamico",
                                            "p3n_dos_capas" + (f"_prueba{args.dias}d" if args.dias else ""))
@@ -667,7 +671,7 @@ def main():
         if vientos is None:
             vientos = vientos_extra
     seccion_vientos(vientos, L, campos, ref)
-    seccion_c(L, T_zon, args.clima_oficial or RUTA_SALIDA, huella)
+    seccion_c(L, T_zon, args.clima_oficial or RUTA_SALIDA_DOS_CAPAS, huella)
     seccion_d(L, rc, args.comparar, tipo, cal)
     texto = "\n".join(L)
     print(texto)
