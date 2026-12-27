@@ -121,10 +121,10 @@ def k_rapido(nu, S, c, gL, aD, corte=25.0, quitar_pedestal=False):
             cv = min(VOIGT_DOPPLERS * ad, nucleo)
             v0, v1 = np.searchsorted(nu, (ci - cv, ci + cv))
             x = nu[i0:i1] - ci
-            k[i0:i1] += si * gl / math.pi / (x * x + gl * gl) - ped
+            k[i0:i1] += si * _lorentz(x, gl) - ped
             if v1 > v0:
                 xv = nu[v0:v1] - ci
-                k[v0:v1] += si * (L.voigt(nu[v0:v1], ci, ad, gl) - gl / math.pi / (xv * xv + gl * gl))
+                k[v0:v1] += si * (L.voigt(nu[v0:v1], ci, ad, gl) - _lorentz(xv, gl))
         # alas: Lorentz en la rejilla gruesa, de nucleo a corte a cada lado
         j0, j1 = np.searchsorted(gruesa, (ci - corte, ci + corte))
         k_alas[j0:j1] += _lorentz_ala(gruesa[j0:j1] - ci, si, gl, nucleo, corte, ped)
@@ -135,8 +135,17 @@ def k_rapido(nu, S, c, gL, aD, corte=25.0, quitar_pedestal=False):
     return out
 
 
+def _lorentz(x, gl):
+    """Perfil de Lorentz (area 1). Con anchura de presion 0 (lineas de HITRAN con gamma_air = 0 y sin ensanchamiento
+    propio) la linea es solo Doppler: su parte de Lorentz es 0 (antes, 0/0 = NaN en el centro exacto de la linea, que
+    es un punto de la rejilla adaptada; visto en el PC de Carlos el 13/10/2026)."""
+    if gl <= 0.0:
+        return np.zeros_like(x)
+    return gl / math.pi / (x * x + gl * gl)
+
+
 def _lorentz_ala(x, si, gl, nucleo, corte, ped=0.0):
-    return np.where((np.abs(x) >= nucleo) & (np.abs(x) < corte), si * gl / math.pi / (x * x + gl * gl) - ped, 0.0)
+    return np.where((np.abs(x) >= nucleo) & (np.abs(x) < corte), si * _lorentz(x, gl) - ped, 0.0)
 
 
 def _corregir_bordes(out, nu, gruesa, c, S, gL, wV, a, b, corte, quitar_pedestal=False):

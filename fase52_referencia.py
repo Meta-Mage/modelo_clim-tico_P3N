@@ -10,7 +10,8 @@
 #   - temperatura: la del suelo (288 K "ref", 300 K "tropical", 255 K "polar") bajando 6,5 K/km hasta 217 K y
 #     constante por encima (forma de la atmosfera estandar);
 #   - vapor: humedad relativa de Manabe y Wetherald (1967) ⚠️, 0,77 (p/ps - 0,02)/0,98, con un minimo de 3 ppm;
-#   - CO2 174,7 ppm, CH4 358 ppb, N2O 201,9 ppb (FICHA_COMPOSICION_P3N.md §6.6);
+#   - CO2 174,7 ppm, CH4 358 ppb, N2O 201,9 ppb, O2 18,88 % (FICHA_COMPOSICION_P3N.md §6.6; el O2 solo cuenta en la
+#     luz: banda A, B y 1,27 µm);
 #   - ozono: una campana en log p con maximo de 5 ppm a 10 hPa (forma aproximada; la cantidad de P3N esta por decidir).
 
 import json
@@ -23,7 +24,7 @@ import fase52_generador as G
 import fase52_hitran as H
 
 GASES = {"H2O": 1, "CO2": 2, "O3": 3, "N2O": 4, "CH4": 6}
-VMR = {"CO2": 174.7e-6, "CH4": 358e-9, "N2O": 201.9e-9}
+VMR = {"CO2": 174.7e-6, "CH4": 358e-9, "N2O": 201.9e-9, "O2": 0.1888}
 M_AIRE = 28.964e-3 / 6.02214076e23          # kg por molecula de aire seco
 CP = 1004.64
 G_P3N = 9.05                                # ~parametros.P3N_GRAVEDAD (solo para la columna de prueba)

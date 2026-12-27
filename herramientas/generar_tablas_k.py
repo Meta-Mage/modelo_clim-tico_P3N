@@ -5,7 +5,21 @@
 # 3.23.0 (decision tecnica T9): tablas con MAPA ESPECTRAL FIJO por banda (fase52_mapa, como ecCKD), en vez de una
 # distribucion k ordenada por separado en cada casilla. Primero se hace el mapa de cada banda con una columna de
 # referencia de P3N (mapas/mapa_bNN.npz); despues, cada casilla promedia cada gas en los grupos del mapa. Las tablas de
-# la luz se haran con el espectro de S3N (pendiente): esta version solo calcula las 16 bandas del infrarrojo.
+# la luz se hacen con el espectro de S3N desde la 3.24.0 (--luz, abajo); sin --luz, las 16 bandas del infrarrojo.
+#
+# 3.24.0: --luz calcula las tablas de las 14 bandas de la LUZ (fase52_hitran.BANDAS_LUZ) en la subcarpeta luz/ de la
+# salida, con el mismo metodo y estas diferencias (DISENO_FASE_5.2.md §7, T25, provisional):
+#   - el mapa agrupa por la altura a la que el espesor optico desde arriba llega a 0,25 (como ecCKD en la onda corta)
+#     y se recorre por tramos (bandas anchas);
+#   - el promedio de cada grupo se pesa con el espectro de S3N (herramientas/preparar_espectro_s3n.py), no con Planck;
+#   - el ozono suma a sus lineas las secciones de Serdyuchenko et al. 2014 (ultravioleta y visible);
+#   - el O2 cuenta (bandas A y B, 1,27 µm); la absorcion por colisiones ("CIA": O2-O2, O2-N2, N2-N2, por molecula de
+#     aire) solo si se pide con --gases ... CIA (pendiente de ver si sus tramos se solapan: preparar_espectro_s3n);
+#   - salida: luz/tabla_k_<GAS>.npz y luz/mapas_luz.npz (peso de cada grupo, fraccion de la luz de la estrella de la
+#     banda en cada grupo, fraccion de la estrella en cada banda, y la seccion de Rayleigh de cada grupo con el aire de
+#     P3N).
+#     python herramientas/generar_tablas_k.py --luz --prueba  # minutos: 4 bandas y 3 alturas; estima el total
+#     python herramientas/generar_tablas_k.py --luz
 #
 # Uso (en la carpeta de M3N, con el venv activado):
 #     python herramientas/generar_tablas_k.py --prueba        # minutos: 4 bandas y 3 alturas; estima el total
@@ -56,15 +70,56 @@ U_MAX = {"H2O": 0.05 * N_AIRE, "CO2": 2e-3 * N_AIRE, "O3": 2e-5 * N_AIRE, "N2O":
 UMBRAL = 1e-7
 BANDAS_PRUEBA = (0, 3, 6, 13)
 P_PRUEBA = (0, 18, 35)
+# la luz
+U_MAX["CIA"] = N_AIRE               # por molecula de aire
+GASES_LUZ = ("H2O", "CO2", "O3", "N2O", "CH4", "O2")
+BANDAS_PRUEBA_LUZ = (1, 7, 9, 12)   # vapor fuerte; la mas ancha (vapor y O2); ozono de Chappuis; ozono de Hartley
+UMBRAL_TAU_LUZ = 0.25
+TROZO = 200000                      # puntos de la rejilla por tramo en el mapa de la luz
+O2_P3N, CO2_P3N = 0.1888, 174.7e-6  # FICHA_COMPOSICION_P3N.md §6.6 (como fase52_referencia)
 
 
-def tareas(gases, bandas, prueba):
+def _carpeta(salida, luz):
+    return os.path.join(salida, "luz") if luz else salida
+
+
+def _bandas(luz):
+    import fase52_hitran as H
+    return H.BANDAS_LUZ if luz else H.BANDAS_IR
+
+
+_LUZ = {}
+
+
+def _datos_luz(luz_dir):
+    """(peso_fn del espectro de S3N, k del ozono de Serdyuchenko, k de las colisiones o None), una vez por proceso."""
+    if luz_dir not in _LUZ:
+        import fase52_luz as L
+        e = np.load(os.path.join(luz_dir, "espectro_s3n.npz"))
+        bordes, S = e["nu_bordes"], e["S"]
+
+        def peso_fn(nu):
+            i = np.clip(np.searchsorted(bordes, nu, side="right") - 1, 0, len(S) - 1)
+            return S[i]
+        k_o3 = L.k_ozono(L.leer_serdyuchenko(os.path.join(luz_dir, "serdyuchenkogorshelev5digits.dat")))
+        cia = {}
+        for f, par in (("N2-N2_2021.cia", "N2-N2"), ("O2-O2_2024.cia", "O2-O2"), ("O2-N2_2024.cia", "O2-N2")):
+            ruta = os.path.join(luz_dir, f)
+            if os.path.exists(ruta):
+                cia[par] = L.leer_cia(ruta)
+        aire = {"O2": O2_P3N, "N2": 1.0 - O2_P3N - CO2_P3N - 0.00934}
+        _LUZ[luz_dir] = (peso_fn, k_o3, L.k_cia_aire(cia, aire) if cia else None)
+    return _LUZ[luz_dir]
+
+
+def tareas(gases, bandas, prueba, luz=False):
     out = []
+    muestra = BANDAS_PRUEBA_LUZ if luz else BANDAS_PRUEBA
     for g in gases:
         vmrs = VMR_H2O if g == "H2O" else (0.0,)
         for ib in bandas:
             for ip, p in enumerate(P_HPA):
-                if prueba and (ib not in BANDAS_PRUEBA or ip not in P_PRUEBA):   # una muestra de bandas y alturas
+                if prueba and (ib not in muestra or ip not in P_PRUEBA):   # una muestra de bandas y alturas
                     continue
                 out.append((g, ib, ip, float(p), vmrs))
     return out
@@ -75,6 +130,8 @@ def _isotopos(hitran, gas):
         tips = json.load(f)
     with open(os.path.join(hitran, "isotopologos.json"), encoding="utf-8") as f:
         iso = json.load(f)
+    if gas not in GASES:                     # "CIA": sin lineas
+        return {}
     m = GASES[gas]
     out = {}
     for clave, inf in iso.items():
@@ -92,7 +149,7 @@ def _lineas_banda(hitran, gas, banda):
     import fase52_hitran as H
     clave = (gas, banda)
     if clave not in _LINEAS:
-        ruta = os.path.join(hitran, gas + ".data")
+        ruta = os.path.join(hitran, gas + ".data") if gas in GASES else ""
         lineas = H.leer_par(ruta, banda[0] - 25.0, banda[1] + 25.0) if os.path.exists(ruta) else None
         if lineas is not None and len(lineas["nu0"]) == 0:
             lineas = None
@@ -109,22 +166,29 @@ def _mtckd(hitran):
 
 def hacer_mapa(args_tarea):
     """Fase 1: el mapa de una banda (todos los gases, columna de referencia). Se guarda en mapas/mapa_bNN.npz."""
-    hitran, salida, gases, ib = args_tarea
-    import fase52_hitran as H
+    hitran, salida, gases, ib, luz_dir = args_tarea
     import fase52_mapa as MP
-    fichero = os.path.join(salida, "mapas", f"mapa_b{ib:02d}.npz")
+    luz = luz_dir is not None
+    fichero = os.path.join(_carpeta(salida, luz), "mapas", f"mapa_b{ib:02d}.npz")
     if os.path.exists(fichero):
         return fichero, 0.0
     t0 = time.time()
-    banda = H.BANDAS_IR[ib]
+    banda = _bandas(luz)[ib]
     datos = {}
     for g in gases:
-        if g in ("O2",):                       # sin lineas que cuenten en el infrarrojo termico de P3N
+        if g == "CIA" or (g == "O2" and not luz):   # O2: sin lineas que cuenten en el infrarrojo termico de P3N
             continue
         lineas, iso = _lineas_banda(hitran, g, banda)
         datos[g] = (lineas, iso)
         _LINEAS.clear()
-    mp_ = MP.mapa_banda(datos, banda, _mtckd(hitran))
+    if luz:
+        _, k_o3, k_cia = _datos_luz(luz_dir)
+        extra = {"O3": k_o3} if "O3" in gases else {}
+        if "CIA" in gases and k_cia is not None:
+            extra["CIA"] = k_cia
+        mp_ = MP.mapa_banda(datos, banda, _mtckd(hitran), umbral_tau=UMBRAL_TAU_LUZ, k_extra=extra, trozo=TROZO)
+    else:
+        mp_ = MP.mapa_banda(datos, banda, _mtckd(hitran))
     np.savez_compressed(fichero + ".tmp.npz", nu=mp_["nu"], dnu=mp_["dnu"], grupo=mp_["grupo"], pesos=mp_["pesos"],
                         pm_ref=mp_["pm_ref"], banda=np.array(banda, float),
                         **{f"u_ref_{g}": v for g, v in mp_["u_ref"].items()})
@@ -132,24 +196,28 @@ def hacer_mapa(args_tarea):
     return fichero, time.time() - t0
 
 
-def cargar_mapa(salida, ib):
-    d = np.load(os.path.join(salida, "mapas", f"mapa_b{ib:02d}.npz"))
+def cargar_mapa(salida, ib, luz=False):
+    d = np.load(os.path.join(_carpeta(salida, luz), "mapas", f"mapa_b{ib:02d}.npz"))
     return {"banda": tuple(d["banda"]), "nu": d["nu"], "dnu": d["dnu"], "grupo": d["grupo"], "pesos": d["pesos"],
             "pm_ref": d["pm_ref"], "u_ref": {k[6:]: d[k] for k in d.files if k.startswith("u_ref_")}}
 
 
 def calcular(args_tarea):
     """Fase 2: una casilla (gas, banda, presion) con todas las temperaturas y fracciones de vapor."""
-    hitran, salida, (gas, ib, ip, p, vmrs) = args_tarea
-    import fase52_hitran as H
+    hitran, salida, (gas, ib, ip, p, vmrs), luz_dir = args_tarea
     import fase52_mapa as MP
-    fichero = os.path.join(salida, "casillas_mapa", f"{gas}_b{ib:02d}_p{ip:02d}.npz")
+    luz = luz_dir is not None
+    fichero = os.path.join(_carpeta(salida, luz), "casillas_mapa", f"{gas}_b{ib:02d}_p{ip:02d}.npz")
     if os.path.exists(fichero):
         return fichero, 0.0
     t0 = time.time()
-    mapa = cargar_mapa(salida, ib)
-    lineas, isotopos = _lineas_banda(hitran, gas, H.BANDAS_IR[ib])
+    mapa = cargar_mapa(salida, ib, luz)
+    lineas, isotopos = _lineas_banda(hitran, gas, _bandas(luz)[ib])
     mtckd = _mtckd(hitran) if gas == "H2O" else None
+    peso_fn = k_extra = None
+    if luz:
+        peso_fn, k_o3, k_cia = _datos_luz(luz_dir)
+        k_extra = {"O3": k_o3, "CIA": k_cia}.get(gas)
     n_g = len(mapa["pesos"])
     k = np.zeros((len(T_K), len(vmrs), n_g))
     perdida = np.zeros((len(T_K), len(vmrs)))
@@ -159,7 +227,9 @@ def calcular(args_tarea):
                 k[it, iv], perdida[it, iv] = k[it, VMR_ARRIBA - 1], perdida[it, VMR_ARRIBA - 1]
                 continue
             k[it, iv], perdida[it, iv] = MP.k_grupos(lineas, isotopos, mapa, gas, p, float(T), v, U_MAX[gas], UMBRAL,
-                                                     mtckd)
+                                                     mtckd, peso_fn=peso_fn, k_extra=k_extra)
+    if not np.all(np.isfinite(k)):                 # nunca se guarda una casilla con NaN o infinitos
+        raise RuntimeError(f"{gas}, banda {ib}, presion {ip}: k no finito (avisa a Claude)")
     np.savez(fichero + ".tmp.npz", k=k, perdida=perdida)
     os.replace(fichero + ".tmp.npz", fichero)
     return fichero, time.time() - t0
@@ -175,38 +245,53 @@ def _barra(hechas, total, t0, hechas_ahora, que):
 
 def main():
     import fase52_hitran as H
-    ap = argparse.ArgumentParser(description="Tablas k del infrarrojo de M3N (Fase 5.2) a partir de HITRAN")
+    ap = argparse.ArgumentParser(description="Tablas k del infrarrojo (o de la luz, --luz) de M3N (Fase 5.2)")
     ap.add_argument("--hitran", default=os.path.expanduser("~/Documentos/B3N/datos/hitran"))
     ap.add_argument("--salida", default=os.path.expanduser("~/Documentos/B3N/datos/tablas_k"))
-    ap.add_argument("--gases", nargs="+", default=[g for g in GASES if g != "O2"])
-    ap.add_argument("--bandas", type=int, nargs="+", default=list(range(len(H.BANDAS_IR))))
+    ap.add_argument("--gases", nargs="+", default=None, help="por defecto, sin O2 en el infrarrojo y con O2 en la luz")
+    ap.add_argument("--bandas", type=int, nargs="+", default=None)
+    ap.add_argument("--luz", action="store_true", help="las 14 bandas de la luz (en la subcarpeta luz/)")
+    ap.add_argument("--datos-luz", default=os.path.expanduser("~/Documentos/B3N/datos/luz"),
+                    help="carpeta de herramientas/descargar_luz.py y preparar_espectro_s3n.py")
     ap.add_argument("--hilos", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--prueba", action="store_true", help="solo 4 bandas y 3 presiones, para medir el tiempo")
     a = ap.parse_args()
+    luz = a.luz
+    todas = _bandas(luz)
+    if a.gases is None:
+        a.gases = list(GASES_LUZ) if luz else [g for g in GASES if g != "O2"]
+    if a.bandas is None:
+        a.bandas = list(range(len(todas)))
+    luz_dir = a.datos_luz if luz else None
+    if luz:
+        for falta in ("espectro_s3n.npz", "serdyuchenkogorshelev5digits.dat"):
+            if not os.path.exists(os.path.join(luz_dir, falta)):
+                sys.exit(f"Falta {falta} en {luz_dir}: herramientas/descargar_luz.py y preparar_espectro_s3n.py")
     for falta in ("isotopologos.json", "tips.json", "absco-ref_wv-mt-ckd.nc"):
         if not os.path.exists(os.path.join(a.hitran, falta)):
             sys.exit(f"Falta {falta}: vuelve a lanzar herramientas/descargar_hitran.py (no repite lo ya descargado).")
-    bandas = [b for b in a.bandas if not a.prueba or b in BANDAS_PRUEBA]
-    os.makedirs(os.path.join(a.salida, "mapas"), exist_ok=True)
-    os.makedirs(os.path.join(a.salida, "casillas_mapa"), exist_ok=True)
+    bandas = [b for b in a.bandas if not a.prueba or b in (BANDAS_PRUEBA_LUZ if luz else BANDAS_PRUEBA)]
+    dir_sal = _carpeta(a.salida, luz)
+    os.makedirs(os.path.join(dir_sal, "mapas"), exist_ok=True)
+    os.makedirs(os.path.join(dir_sal, "casillas_mapa"), exist_ok=True)
     import multiprocessing as mp
     # fase 1: mapas
     t0, hechas, ahora = time.time(), 0, 0
     # los mapas necesitan mas memoria (hasta ~2-3 GB por banda): como mucho 3 a la vez
     with mp.get_context("spawn").Pool(max(1, min(a.hilos, len(bandas), 3))) as pool:
-        for f, dt in pool.imap_unordered(hacer_mapa, [(a.hitran, a.salida, a.gases, ib) for ib in bandas]):
+        for f, dt in pool.imap_unordered(hacer_mapa, [(a.hitran, a.salida, a.gases, ib, luz_dir) for ib in bandas]):
             hechas += 1
             ahora += dt > 0
             _barra(hechas, len(bandas), t0, ahora, "mapas   ")
     print(flush=True)
     # fase 2: casillas
-    lista = tareas(a.gases, bandas, a.prueba)
-    hechas = sum(os.path.exists(os.path.join(a.salida, "casillas_mapa", f"{g}_b{ib:02d}_p{ip:02d}.npz"))
+    lista = tareas(a.gases, bandas, a.prueba, luz)
+    hechas = sum(os.path.exists(os.path.join(dir_sal, "casillas_mapa", f"{g}_b{ib:02d}_p{ip:02d}.npz"))
                  for g, ib, ip, _, _ in lista)
     print(f"{len(lista)} casillas ({hechas} ya hechas); {a.hilos} hilos", flush=True)
     t0, ahora, tiempos = time.time(), 0, []
     with mp.get_context("spawn").Pool(a.hilos) as pool:
-        for f, dt in pool.imap_unordered(calcular, [(a.hitran, a.salida, t) for t in lista]):
+        for f, dt in pool.imap_unordered(calcular, [(a.hitran, a.salida, t, luz_dir) for t in lista]):
             hechas += 1
             if dt > 0:
                 ahora += 1
@@ -214,34 +299,48 @@ def main():
             _barra(hechas, len(lista), t0, ahora, "casillas")
     print()
     if a.prueba:
-        n_total = len(tareas(a.gases, list(range(len(H.BANDAS_IR))), False))
+        n_total = len(tareas(a.gases, list(range(len(todas))), False, luz))
         media = float(np.mean(tiempos)) if tiempos else 0.0
         print(f"PRUEBA: {media:.1f} s por casilla de media con {a.hilos} hilos en paralelo; el total ({n_total} casillas"
-              f" y 16 mapas) llevaria del orden de {n_total * media / a.hilos / 3600:.1f} h (orientativo: las bandas "
+              f" y {len(todas)} mapas) llevaria del orden de {n_total * media / a.hilos / 3600:.1f} h (orientativo: las bandas "
               "difieren).")
         return
     # juntar
     import fase52_mapa as MP
-    mapas = [cargar_mapa(a.salida, ib) for ib in bandas]
+    mapas = [cargar_mapa(a.salida, ib, luz) for ib in bandas]
     n_g = len(mapas[0]["pesos"])
     pesos = np.array([m["pesos"] for m in mapas])
-    fr = np.array([MP.fracciones_planck(m, T_FR) for m in mapas])
-    np.savez_compressed(os.path.join(a.salida, "mapas_infrarrojo.npz"), bandas=np.array([H.BANDAS_IR[i] for i in bandas]),
-                        indices_banda=np.array(bandas), pesos=pesos, T_fr=T_FR, fraccion_planck=fr, metodo="mapa (T9)")
+    if luz:
+        import fase52_rayleigh as RY
+        peso_fn = _datos_luz(luz_dir)[0]
+        aire = RY.composicion(O2_P3N, CO2_P3N)
+        e = np.load(os.path.join(luz_dir, "espectro_s3n.npz"))
+        np.savez_compressed(os.path.join(dir_sal, "mapas_luz.npz"), bandas=np.array([todas[i] for i in bandas]),
+                            indices_banda=np.array(bandas), pesos=pesos,
+                            fraccion_estrella=np.array([MP.fracciones_estrella(m, peso_fn) for m in mapas]),
+                            fraccion_banda=e["fraccion_bandas_luz"][bandas], T_estrella=e["T"],
+                            rayleigh_cm2=np.array([MP.rayleigh_grupos(m, peso_fn, lambda l: RY.seccion_aire(l, aire))
+                                                   for m in mapas]),
+                            metodo="mapa (T9, luz T25)")
+    else:
+        fr = np.array([MP.fracciones_planck(m, T_FR) for m in mapas])
+        np.savez_compressed(os.path.join(a.salida, "mapas_infrarrojo.npz"), bandas=np.array([todas[i] for i in bandas]),
+                            indices_banda=np.array(bandas), pesos=pesos, T_fr=T_FR, fraccion_planck=fr,
+                            metodo="mapa (T9)")
     for g in a.gases:
         vmrs = VMR_H2O if g == "H2O" else (0.0,)
         k = np.zeros((len(bandas), len(P_HPA), len(T_K), len(vmrs), n_g), dtype=np.float64)
         perd = np.zeros((len(bandas), len(P_HPA), len(T_K), len(vmrs)))
         for jb, ib in enumerate(bandas):
             for ip in range(len(P_HPA)):
-                d = np.load(os.path.join(a.salida, "casillas_mapa", f"{g}_b{ib:02d}_p{ip:02d}.npz"))
+                d = np.load(os.path.join(dir_sal, "casillas_mapa", f"{g}_b{ib:02d}_p{ip:02d}.npz"))
                 k[jb, ip], perd[jb, ip] = d["k"], d["perdida"]
-        np.savez_compressed(os.path.join(a.salida, f"tabla_k_{g}.npz"), k=k, perdida_cm1=perd,
-                            bandas=np.array([H.BANDAS_IR[i] for i in bandas]), indices_banda=np.array(bandas),
+        np.savez_compressed(os.path.join(dir_sal, f"tabla_k_{g}.npz"), k=k, perdida_cm1=perd,
+                            bandas=np.array([todas[i] for i in bandas]), indices_banda=np.array(bandas),
                             p_hPa=P_HPA, T_K=T_K, vmr=np.array(vmrs), umbral=UMBRAL, u_max=U_MAX[g],
-                            metodo="mapa (T9)")
+                            metodo="mapa (T9, luz T25)" if luz else "mapa (T9)")
         print(f"{g}: tabla_k_{g}.npz | absorcion descartada maxima en una casilla {perd.max():.2e} cm^-1", flush=True)
-    print(f"Listo en {a.salida}. Pasale a Claude lo que ha salido en la terminal.")
+    print(f"Listo en {dir_sal}. Pasale a Claude lo que ha salido en la terminal.")
 
 
 if __name__ == "__main__":

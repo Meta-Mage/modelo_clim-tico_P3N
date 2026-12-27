@@ -27,7 +27,7 @@ def _iso(masa):
     return {1: {"masa_u": masa, "T": T, "Q": 100.0 * (T / 296.0) ** 1.5}}
 
 
-def _escribir_carpeta(carpeta, datos):
+def _escribir_carpeta(carpeta, datos, continuo=1e-24):
     from scipy.io import netcdf_file
     from test_fase52_hitran import _fortran
     carpeta.mkdir()
@@ -46,12 +46,12 @@ def _escribir_carpeta(carpeta, datos):
         iso[f"{m}_1"] = {"masa_u": masa}
     (carpeta / "tips.json").write_text(json.dumps(tips))
     (carpeta / "isotopologos.json").write_text(json.dumps(iso))
-    # continuo sintetico, con las variables del archivo de MT_CKD (constante: 1e-24 propio y 1e-25 ajeno)
+    # continuo sintetico, con las variables del archivo de MT_CKD (constante: 1e-24 propio y 1e-25 ajeno por defecto)
     with netcdf_file(str(carpeta / "absco-ref_wv-mt-ckd.nc"), "w") as f:
         w = np.arange(-20.0, 20020.0, 10.0)
         f.createDimension("wavenumbers", len(w))
-        for nombre, val in (("wavenumbers", w), ("self_absco_ref", np.full(len(w), 1e-24)),
-                            ("for_absco_ref", np.full(len(w), 1e-25)), ("self_texp", np.full(len(w), 4.0))):
+        for nombre, val in (("wavenumbers", w), ("self_absco_ref", np.full(len(w), continuo)),
+                            ("for_absco_ref", np.full(len(w), continuo / 10)), ("self_texp", np.full(len(w), 4.0))):
             v = f.createVariable(nombre, "d", ("wavenumbers",))
             v[:] = val
         for nombre, val in (("ref_press", 1013.0), ("ref_temp", 296.0)):

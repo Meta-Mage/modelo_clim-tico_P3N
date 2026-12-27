@@ -7,6 +7,51 @@ En cada entrada:
 - **Clima exportado** dice si cambia el clima que M3N exporta por defecto para H3N.
 - **Pruebas** es el número de pruebas automáticas que pasan; "no consta" si no está documentado.
 
+## [3.25.0] — 2026-10-21
+
+- Fase: 5.2 (radiación por bandas y nubes).
+- Clima exportado: no cambia.
+- Pruebas: 319 (1 nueva).
+- MENOR (NOMENCLATURA §3): capacidad nueva (el espectro del Sol para el modo Tierra).
+
+### Añadido
+- `herramientas/descargar_luz.py`: también los modelos PHOENIX del Sol para el modo Tierra (5700 y 5800 K, log g 4,5, metalicidad solar), por la decisión de Carlos del 13/10/2026. Lo ya descargado no se repite.
+- `herramientas/preparar_espectro_s3n.py --sol`: el espectro del Sol a 5772 K en `espectro_sol.npz`. Muestra las huellas de los modelos usados.
+
+### Cambiado
+- `DISENO_FASE_5.2.md` §7: lo investigado el 21/10 (la base de datos del hielo con licencia CC BY 4.0, el estado de la búsqueda del número de gotas preindustrial sobre tierra y los modelos del Sol).
+
+## [3.24.0] — 2026-10-13
+
+- Fase: 5.2 (radiación por bandas y nubes).
+- Clima exportado: no cambia (el modelo no cambia: todo lo nuevo está sin conectar).
+- Pruebas: 318 (13 nuevas; se saltan las mismas que en la 3.23.0 si faltan sus paquetes o datos).
+- MENOR (NOMENCLATURA §3): módulos y herramientas nuevos; las tablas del infrarrojo no cambian.
+
+### Añadido
+- `herramientas/preparar_espectro_s3n.py`: el espectro de S3N en el PC a partir de los modelos PHOENIX descargados (comprueba sus huellas): interpolado a la temperatura de S3N, en tramos de 1 cm⁻¹, con el reparto de su luz entre las 14 bandas de la luz y un resumen de los archivos del ozono y de las colisiones. Escribe `espectro_s3n.npz` junto a los datos.
+- `herramientas/generar_tablas_k.py --luz`: las tablas k de las 14 bandas de la luz con el mapa espectral fijo (decisión técnica T25, provisional; `DISENO_FASE_5.2.md` §7):
+  - agrupamiento por la altura a la que τ llega a 0,25, como ecCKD en la onda corta;
+  - promedio pesado con el espectro de S3N;
+  - el ozono de Serdyuchenko sumado a sus líneas, y el O₂;
+  - las colisiones como seudogás «CIA», solo si se piden;
+  - en la subcarpeta `luz/`, con `mapas_luz.npz` (pesos, luz de la estrella en cada grupo y en cada banda, y la sección de Rayleigh de cada grupo con el aire de P3N).
+- `fase52_luz_tablas.py`: `TablasLuz`, la luz de una columna con esas tablas (gases, Rayleigh y nubes, con el dos flujos exacto de `fase52_onda_corta.columna` en cada grupo).
+- `herramientas/medir_luz.py`: mide en el PC el error de las tablas de la luz frente al línea a línea (luz directa al suelo, banda a banda, tres columnas y tres alturas del sol).
+- `fase52_luz.py`: `integral_acumulada`, `espectro_numero_de_onda`, `k_ozono`, `k_cia_aire` y `resumen_cia`.
+- `fase52_mapa.py`: el umbral del agrupamiento (`umbral_tau`); términos que se suman a un gas o seudogases sin líneas (`k_extra`); el mapa por tramos para las bandas anchas (`trozo`); `k_grupos` con otro peso (`peso_fn`) y `k_extra`; `fracciones_estrella` y `rayleigh_grupos`.
+- `fase52_infrarrojo.py`: `clave_mapa` y `agrupar_mapa` (las dos mitades de `tabla_mapa`, que da lo mismo que antes).
+- `herramientas/descargar_luz.py`: las huellas de los archivos descargados el 13/10/2026 (avisa si alguno vuelve a bajar distinto).
+- Pruebas nuevas: `test_fase52_luz_tablas.py` y 4 en `test_fase52_luz.py`.
+
+### Corregido
+- `fase52_generador.k_rapido`: las líneas de HITRAN sin ensanchamiento de presión (`gamma_air` = 0, sin ensanchamiento propio) daban NaN (0/0) en su centro exacto, que es un punto de la rejilla adaptada, y el NaN se extendía a todo su grupo en la tabla. Visto en el PC de Carlos el 13/10/2026 en `generar_tablas_k.py --prueba` (avisos «invalid value encountered in divide»). Ahora esas líneas son solo Doppler, como dicen sus datos. Además, el generador ya no guarda una casilla ni un mapa con valores no finitos: se para y lo dice. Lo calculado con la 3.23.0 (solo la prueba) se borra y se rehace.
+
+### Cambiado
+- `DISENO_FASE_5.2.md` §7: las decisiones de Carlos del 13/10 (ozono, espectro del Sol, hielo, gotas y nubes).
+- `fase52_referencia.py`: las columnas de prueba llevan O₂ (18,88 %, el sorteado); no cambia nada del infrarrojo.
+- `DISENO_FASE_5.2.md` §7: los datos de la luz descargados (huellas), T25, el error del mapa en la luz medido con líneas sintéticas y lo pendiente de la luz (colisiones, por debajo de 213 nm y espectro del Sol para el modo Tierra).
+
 ## [3.23.0] — 2026-10-13
 
 - Fase: 5.2 (radiación por bandas y nubes).

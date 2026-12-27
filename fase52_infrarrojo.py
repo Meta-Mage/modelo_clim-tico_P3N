@@ -143,6 +143,12 @@ def tabla_mapa(tau_ref_columna, dnu, pesos):
     onda se ordena por la presion a la que su espesor optico desde arriba en una columna de referencia llega a 1
     (tau_ref_columna: (n+1, n_nu) espesor optico acumulado desde arriba en los seminiveles), y se reparte en los
     intervalos de g de 'pesos' por su anchura dnu. Devuelve el indice de grupo (0..puntos g-1) de cada numero de onda."""
+    return agrupar_mapa(clave_mapa(tau_ref_columna), dnu, pesos)
+
+
+def clave_mapa(tau_ref_columna):
+    """(n_nu,): la clave de orden de tabla_mapa (el nivel fraccionario donde el espesor optico acumulado llega a 1; los
+    que no llegan, detras, por su espesor total). Se puede calcular por trozos de la banda."""
     tau = np.asarray(tau_ref_columna, dtype=float)
     n1, m = tau.shape
     llega = tau >= 1.0
@@ -155,6 +161,12 @@ def tabla_mapa(tau_ref_columna, dnu, pesos):
     t1 = tau[j, np.nonzero(dentro)[0]]
     clave[dentro] = (j - 1) + (1.0 - t0) / np.maximum(t1 - t0, 1e-300)
     clave[~dentro] = n1 + (1.0 - tau[-1, ~dentro])              # mas transparentes: detras, por tau total
+    return clave
+
+
+def agrupar_mapa(clave, dnu, pesos):
+    """El grupo de cada numero de onda a partir de su clave (clave_mapa), repartiendo por anchura dnu."""
+    m = len(clave)
     orden = np.argsort(-clave, kind="stable")                   # de mas transparente (g = 0) a mas opaco (g = 1)
     G = np.cumsum(np.asarray(dnu, dtype=float)[orden])
     G = (G - 0.5 * np.asarray(dnu, dtype=float)[orden]) / G[-1]   # g del centro de cada numero de onda
@@ -216,6 +228,10 @@ class TablasInfrarrojo:
         self.bandas = [tuple(b) for b in m["bandas"]]
         self.pesos = m["pesos"]                                   # (bandas, grupos)
         self.T_fr, self.fr = m["T_fr"], m["fraccion_planck"]      # (bandas, grupos, T)
+        self._cargar_tablas(carpeta, gases, interpolacion)
+
+    def _cargar_tablas(self, carpeta, gases, interpolacion):
+        import os
         self.tablas = {}
         for f in sorted(os.listdir(carpeta)):
             if f.startswith("tabla_k_") and f.endswith(".npz"):

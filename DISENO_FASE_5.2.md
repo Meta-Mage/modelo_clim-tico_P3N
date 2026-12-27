@@ -384,6 +384,104 @@ Carlos delega las decisiones técnicas que no son de worldbuilding ni de princip
 4. **La óptica del hielo** (no es esférico, así que Mie no sirve), propuesta 🔶: usar como dato una base de propiedades de cristales medidos o calculados (por ejemplo, la de Yang et al. 2013, la de MODIS ⚠️; por comprobar que se pueda descargar), en lugar de copiar una parametrización (Fu 1996 ⚠️). Es el mismo criterio que con HITRAN.
 - **Riesgo declarado:** el umbral de humedad y la autoconversión son calibraciones (c). Se fijan en el modo Tierra antes de mirar P3N, como siempre.
 
+**La luz por bandas: espectro de S3N, tablas y columna (3.24.0, 13/10/2026, noche; sin conectar).**
+
+*Datos descargados* (PC de Carlos, 13/10/2026, `herramientas/descargar_luz.py`, en `~/Documentos/B3N/datos/luz`): todos bien. Sus huellas quedan en `descargar_luz.HUELLAS`, y si un archivo vuelve a bajar distinto, el programa avisa.
+
+| Archivo | Bytes | sha256 |
+|---|---|---|
+| `WAVE_PHOENIX-ACES-AGSS-COND-2011.fits` | 12 556 800 | `9befb317…0f73` |
+| `lte05300-4.50-0.5.PHOENIX-ACES-AGSS-COND-2011-HiRes.fits` | 6 287 040 | `974b2083…1de1f47` |
+| `lte05400-4.50-0.5…HiRes.fits` | 6 287 040 | `a7588ce0…15ef71` |
+| `lte05500-4.50-0.5…HiRes.fits` | 6 287 040 | `278f2a77…20072` |
+| `serdyuchenkogorshelev5digits.dat` | 12 536 265 | `4dfbf021…0ce7092` |
+| `N2-N2_2021.cia` | 5 692 968 | `f0525f75…658c849d` |
+| `O2-O2_2024.cia` | 4 203 198 | `0146acfe…bd4961` |
+| `O2-N2_2024.cia` | 1 775 796 | `90851fbf…33799f` |
+
+(Las huellas completas, en `descargar_luz.py`.)
+
+*Construido:*
+- **El espectro de S3N** (`herramientas/preparar_espectro_s3n.py`, para el PC; `fase52_luz.integral_acumulada` y `espectro_numero_de_onda`):
+  - interpola PHOENIX a la temperatura de S3N (`parametros.S3N_TEMPERATURA`, 5420 K);
+  - lo pasa a tramos de 1 cm⁻¹ de 500 a 50 000 cm⁻¹, como fracción del flujo total de la estrella por cm⁻¹. Más allá de 5,5 µm añade la cola de cuerpo negro;
+  - reparte la luz entre las 14 bandas y dice cuánta queda fuera;
+  - resume los archivos del ozono y de las colisiones;
+  - escribe `espectro_s3n.npz` junto a los datos;
+  - probado con «modelos» de cuerpo negro: las fracciones salen las de Planck (< 10⁻³).
+- **Decisión técnica T25 (provisional): las tablas de la luz con el mismo mapa fijo que el infrarrojo (T9)**, con estas diferencias:
+  - **Agrupamiento:** por la altura a la que τ desde arriba llega a **0,25**, en lugar de 1. Es lo que usa ecCKD en la onda corta (`test/reorder_spectrum_sw.sh`, `threshold_optical_depth=0.25`, leído en su código el 13/10 ✅; el valor por defecto de su programa es 0,5).
+  - **Promedio de cada grupo:** pesado con el espectro de S3N en lugar de Planck. Es el mismo promedio de la transmisión (factor 1,66); ecCKD también lo ofrece para la onda corta con la irradiancia del Sol (`find_g_points.cpp`).
+  - **Ozono:** a sus líneas se suman las secciones de Serdyuchenko en el ultravioleta y el visible (`fase52_luz.k_ozono`; 0 fuera de 213–1100 nm).
+  - **O₂:** cuenta con un 18,88 %, por las bandas A y B y la de 1,27 µm.
+  - **Absorción por colisiones:** como seudogás «CIA», por molécula de aire (`fase52_luz.k_cia_aire`: k del par × x_a x_b × n). Solo se calcula si se pide, hasta ver si los tramos de los archivos se solapan (lo dirá `preparar_espectro_s3n.py`).
+  - **Rayleigh:** la sección de cada grupo es la media con el espectro de S3N y el aire de P3N (T22).
+  - **Mapa por tramos:** las bandas de la luz son anchas (hasta 1,2 millones de puntos de rejilla), así que el mapa se calcula por tramos de 200 000 puntos (`fase52_mapa.mapa_banda(trozo=…)`). Medido: el mismo grupo en el 99,97 % de los puntos; el resto cambia porque las alas lejanas se interpolan en otra rejilla gruesa.
+  - **El generador:** `generar_tablas_k.py --luz`, con salida en `tablas_k/luz/` (`tabla_k_<GAS>.npz` y `mapas_luz.npz`) y `--prueba` con las bandas 1, 7, 9 y 12.
+- **La luz de una columna** (`fase52_luz_tablas.TablasLuz`):
+  - gases (suma de u·k) + Rayleigh + nubes de la capa (τ, ω, g por banda), combinados como mezcla;
+  - el dos flujos exacto de `fase52_onda_corta.columna` por grupo, pesado con la fracción de la luz de la estrella;
+  - los pesos se normalizan a 1: lo poco que cae fuera de las 14 bandas se reparte en proporción.
+  - Probado: la energía se conserva (< 10⁻⁹) con Rayleigh y con nubes; con un solo grupo es exactamente `columna`.
+- **`herramientas/medir_luz.py`** (para el PC): la luz directa que llega al suelo (sin dispersión), banda a banda, en las tres columnas de prueba y con μ0 = 1, 0,5 y 0,25. Compara el línea a línea con los mismos datos frente a las tablas. Mide el error del mapa, del promedio y de la interpolación.
+
+*Medido con líneas sintéticas (muy extremas a propósito; `test_fase52_luz_tablas.py`), un aviso, no una conclusión:* con el mapa fijo de 16 grupos, la luz directa al suelo sale **de menos**, y más cuanto más se aleja el vapor de la columna de referencia:
+
+| Columna (vapor respecto de la de referencia) | Sol | Error sin tablas (solo agrupamiento y promedio) | Error con tablas | Luz directa (línea a línea) |
+|---|---|---|---|---|
+| Referencia (×1) | μ0 = 1 | −0,003 | — | — |
+| Referencia (×1) | μ0 = 0,5 | −0,008 | −0,011 | 0,130 |
+| Referencia (×1) | μ0 = 0,25 | −0,018 | — | — |
+| Tropical (×2,2) | μ0 = 0,5 | −0,019 | −0,025 | 0,088 |
+| Polar (×0,07) | μ0 = 0,5 | −0,003 | — | — |
+
+Los errores están en fracción de la luz de la banda. La causa: los dos grupos más transparentes mezclan espesores de ~0 a ~1, y en la luz directa no hay nada que lo suavice. Lo que vale es el error con las líneas de verdad (`medir_luz.py`). Si fuera grande, las opciones conocidas son, para decidir entonces:
+1. más grupos en la luz;
+2. otro reparto de los grupos, con más resolución en el lado transparente, que es el que llega al suelo;
+3. optimizar los k frente a flujos de referencia, como hace ecCKD. Es lo más caro.
+
+*Pendiente de la luz:*
+- **Las colisiones (CIA):** ver si los tramos se solapan y, si es así, decidir cuál usar en cada uno.
+- **Por debajo de 213 nm:** faltan el final de la banda de Hartley del ozono y la absorción del O₂ (continuo de Herzberg, bandas de Schumann–Runge). Hay poca luz ahí (cuánta, lo dirá `preparar_espectro_s3n.py`), pero calienta la alta estratosfera ⚠️.
+- **El espectro del modo Tierra:** el Sol (5772 K) queda fuera de los modelos descargados (5300–5500 K), y `espectro_phoenix` se para en lugar de extrapolar. Para validar en modo Tierra hace falta el espectro del Sol, y es decisión de Carlos:
+  - el modelo PHOENIX de 5800 K con metalicidad solar;
+  - un espectro solar medido de referencia (por ejemplo, TSIS-1 HSRS, Coddington et al. 2021 ⚠️).
+- **La óptica de las gotas en las bandas de la luz:** se hace con `generar_optica_gotas.py` pesando con el espectro de S3N.
+
+**Decisiones de Carlos (13/10/2026, 17:50).** Cierran las decisiones 4 a 7 del §5. La 8 (el presupuesto de coste) se decidirá cuando se mida el modelo conectado.
+- **Ozono (decisión 5): prescrito, 180 DU como valor central**, con la forma de la atmósfera estándar (`fase52_ozono.py`).
+  - Rango declarado: **180–230 DU**. Rugheimer et al. 2013 dan el 60 % de la columna del Sol para la estrella de 5500 K y el 77 % para la de 5250 K; S3N, con 5420 K, queda entre las dos, y la relación no es monótona.
+  - Con eso queda decidido, implícitamente, el ultravioleta de S3N (decisión 4): «una estrella tranquila, normal para su tipo».
+  - Cuando la radiación esté conectada habrá una **prueba de sensibilidad** (por ejemplo, 150 y 230 DU).
+  - Pendiente de comprobar: el efecto del 18,9 % de O₂ en el ozono ⚠️.
+  - La fotoquímica propia queda como **posible** fase futura, y solo posible (como el modelo geológico).
+- **Espectro del Sol para el modo Tierra: PHOENIX de 5800 K** con metalicidad solar, el mismo tipo de modelo que S3N. Así la validación prueba la misma cadena que se usará para P3N. Se descarga con `descargar_luz.py`; está por ver si basta el de 5800 K o se interpola con el de 5700 K.
+- **Óptica del hielo: una base de datos de propiedades de cristales** (por ejemplo, Yang et al. 2013), promediada por banda como las gotas, y no una parametrización. Si no se puede descargar o su licencia no lo permite, se vuelve a preguntar.
+- **Gotas sobre tierra (decisión 6): una cifra preindustrial publicada.** La IA la busca con su fuente y Carlos la aprueba antes de fijarla; hasta entonces, la del IFS actual es provisional.
+- **Nubes (decisión 7):**
+  1. el agua de nube (líquida y hielo) como **trazador nuevo** del núcleo, con autoconversión;
+  2. la fracción de nube **por humedad relativa** (tipo Sundqvist 1989);
+  3. las nubes de la convección **diagnosticadas a partir de la lluvia convectiva** de Betts-Miller (tipo Slingo 1987).
+  - Las constantes, de las fuentes comprobadas; las calibraciones (c), en modo Tierra antes de mirar P3N.
+
+**Investigación del 21/10/2026 (la IA, sin el PC de Carlos):**
+- **Espectro del Sol para el modo Tierra:** `descargar_luz.py` baja también los modelos PHOENIX de 5700 y 5800 K, log g = 4,5 y [Fe/H] = 0,0, que rodean los 5772 K del Sol. `preparar_espectro_s3n.py --sol` los interpola a 5772 K y escribe `espectro_sol.npz`.
+  - Los nombres de archivo siguen la convención de la biblioteca (la misma que los de S3N, con «-0.0» y la carpeta `Z-0.0`). No se pudo ver el listado del servidor desde el entorno de la IA ⚠️: si no estuvieran, el programa lo dice.
+  - Sus huellas se apuntan en cuanto Carlos los baje.
+  - **Queda por diseñar:** las tablas de la luz del modo Tierra (otro espectro y otra composición del aire).
+- **Óptica del hielo (decisión de Carlos: una base de datos):**
+  - Existe con licencia libre: Bi y Yang 2017 (*J. Quant. Spectrosc. Radiat. Transf.* 189, 228–237), la versión mejorada de Yang et al. 2013 (*J. Atmos. Sci.* 70, 330–347), de 0,2 a 99 µm, con varias formas de cristal y rugosidades.
+  - Está en Zenodo (doi:10.5281/zenodo.10807525, publicada el 12/03/2024 por P. Eriksson y V. Barlakas, Chalmers) con licencia **CC BY 4.0** ✅ (leído en la página del registro el 21/10/2026). Es en formato XML de ARTS y ocupa **26,5 GB** en un .zip.
+  - Hay otra copia de 30,7 GB (zenodo 5348402) sin licencia indicada en la página: no se usa.
+  - Plan propuesto 🔶: Carlos la descarga una vez; una herramienta de M3N extrae solo lo necesario (extinción, absorción y factor de asimetría por forma, tamaño y longitud de onda) y lo promedia por banda, como las gotas. El archivo resultante, pequeño, puede ir en el repositorio citando la fuente (CC BY lo permite).
+  - Por decidir con Carlos: qué forma (o mezcla de formas) de cristal y qué relación de tamaño.
+- **Gotas sobre tierra en aire preindustrial: búsqueda en curso; todavía no hay cifra para aprobar.**
+  - Andreae 2009 (*Atmos. Chem. Phys.* 9, 543) ✅ (resumen leído el 21/10): en zonas marinas remotas, CCN₀,₄ ≈ 110 cm⁻³; en zonas continentales remotas, **casi el doble**; donde hay contaminación, **unas diez veces más**. Antes de la contaminación humana, la diferencia entre tierra y mar **debió de ser menor**.
+  - Ahmad et al. 2013 (*Tellus B* 65, 20138) ✅ (resumen leído): nubes continentales de Finlandia hoy, media de 217 gotas/cm³ medida in situ.
+  - **No se pueden meter los CCN de Andreae en las fórmulas del IFS:** las del IFS son ajustes con sus propios números de CCN (50 en el mar, 900 en tierra) y dan resultados sin sentido fuera de su rango. Hay que fijar directamente el número de gotas.
+  - **Propuesta provisional, sin aprobar:** sobre tierra, como mucho el doble que sobre el mar, es decir, **~100 gotas/cm³** frente a las ~51 del mar (Andreae 2009). Falta una estimación directa publicada del número de gotas en nubes continentales sin contaminación (la Amazonia en la estación húmeda es la referencia habitual ⚠️).
+  - No se pudo leer el resumen de Hamilton et al. 2014 (*PNAS*, ambientes de aerosol prístinos): la página de Europe PMC rechazó la petición por exceso de peticiones.
+
 **Lo que queda pendiente de la 5.2, en orden:**
 - **El infrarrojo por bandas** con las tablas k y el dos flujos que ya tiene M3N (T5).
 - **Los datos:**

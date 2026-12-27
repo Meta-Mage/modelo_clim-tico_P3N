@@ -28,20 +28,55 @@ import fase52_k as K
 import fase52_referencia as R
 
 
-def mapa_banda(datos, banda, mtckd, n_capas=30):
+def _lineas_cerca(par, a, b):
+    """Las lineas de un gas con centro a menos de 25 cm^-1 del tramo [a, b] (las demas no llegan: corte T13)."""
+    lineas, iso = par
+    if lineas is None:
+        return par
+    m = (lineas["nu0"] > a - 25.0) & (lineas["nu0"] < b + 25.0)
+    return {k: v[m] for k, v in lineas.items()}, iso
+
+
+def mapa_banda(datos, banda, mtckd, n_capas=30, umbral_tau=1.0, k_extra=None, trozo=None):
     """El mapa de la banda con la columna de referencia: dict con nu, dnu (la rejilla comun, T12 con las anchuras de la
     capa de arriba de todos los gases), grupo de cada nu, pesos de cada grupo (fraccion de la banda), y la presion y la
-    cantidad de cada gas de cada capa de la columna (para el promedio)."""
+    cantidad de cada gas de cada capa de la columna (para el promedio).
+    umbral_tau: el espesor optico desde arriba que define lo hondo que llega cada numero de onda (1 en el infrarrojo;
+    0,25 en la luz, como ecCKD: test/reorder_spectrum_sw.sh, threshold_optical_depth=0.25, leido el 13/10/2026 ✅).
+    k_extra: {gas: funcion (nu, T, p_hPa) -> k por molecula del gas} que se suma (el ozono en el ultravioleta y el
+    visible; "CIA", por molecula de aire). trozo: si se da, la rejilla se recorre en tramos de ese numero de puntos (la
+    clave de cada numero de onda solo depende de el; el reparto en grupos se hace al final con toda la banda): para
+    las bandas anchas de la luz, que no caben enteras en memoria."""
     col = R.columna(n_capas, Ts=R.COLUMNAS["ref"])
     nu, dnu = R.rejilla_comun(datos, banda, col)
-    tau = np.zeros((n_capas, len(nu)))                 # la suma de los gases, gas a gas (asi cabe en memoria)
-    for gas, par in datos.items():
-        tau += sum(R.espesores({gas: par}, nu, col, mtckd).values(), np.zeros((n_capas, len(nu))))
+    k_extra = k_extra or {}
+
+    def tau_de(nu_t, datos_t):
+        tau = np.zeros((n_capas, len(nu_t)))           # la suma de los gases, gas a gas (asi cabe en memoria)
+        for gas, par in datos_t.items():
+            tau += sum(R.espesores({gas: par}, nu_t, col, mtckd).values(), np.zeros((n_capas, len(nu_t))))
+        for gas, fn in k_extra.items():
+            u = col["vmr"][gas] * col["n_aire"] if gas in col["vmr"] else col["n_aire"]
+            for c in range(n_capas):
+                tau[c] += np.maximum(fn(nu_t, col["Tm"][c], col["pm"][c]), 0.0) * u[c]
+        return tau
+
+    if trozo is None:
+        tau = tau_de(nu, datos)
+        clave = F.clave_mapa(np.vstack([np.zeros(len(nu)), np.cumsum(tau, axis=0)]) / umbral_tau)
+    else:
+        clave = np.empty(len(nu))
+        for i0 in range(0, len(nu), trozo):
+            sl = slice(i0, min(i0 + trozo, len(nu)))
+            a, b = nu[sl][0] - dnu[sl][0], nu[sl][-1] + dnu[sl][-1]
+            tau = tau_de(nu[sl], {g: _lineas_cerca(par, a, b) for g, par in datos.items()})
+            clave[sl] = F.clave_mapa(np.vstack([np.zeros(tau.shape[1]), np.cumsum(tau, axis=0)]) / umbral_tau)
+    if not np.all(np.isfinite(clave)):            # un NaN se iria a un grupo cualquiera sin avisar
+        raise ValueError(f"mapa de la banda {banda}: espesores no finitos")
     _, pesos = K.nodos_g()
-    acum = np.vstack([np.zeros(len(nu)), np.cumsum(tau, axis=0)])
-    grupo = F.tabla_mapa(acum, dnu, pesos)
+    grupo = F.agrupar_mapa(clave, dnu, pesos)
     pesos_mapa = np.bincount(grupo, weights=dnu, minlength=len(pesos)) / dnu.sum()
-    u_ref = {gas: col["vmr"][gas] * col["n_aire"] for gas in R.GASES}
+    u_ref = {gas: col["vmr"][gas] * col["n_aire"] for gas in list(R.GASES) + ["O2"]}
     u_ref["aire"] = col["n_aire"]
     return {"banda": banda, "nu": nu, "dnu": dnu, "grupo": grupo.astype(np.int16), "pesos": pesos_mapa,
             "pm_ref": col["pm"], "u_ref": u_ref}
@@ -55,9 +90,10 @@ def u_referencia(mapa, gas, p_hPa):
     return float(np.exp(np.interp(np.log(p_hPa), lp, lu)))
 
 
-def k_grupos(lineas, isotopos, mapa, gas, p_hPa, T, vmr_self, u_max, umbral, mtckd=None):
+def k_grupos(lineas, isotopos, mapa, gas, p_hPa, T, vmr_self, u_max, umbral, mtckd=None, peso_fn=None, k_extra=None):
     """k (cm^2/molecula) de un gas en cada grupo del mapa a (p, T, vmr_self), y la cota de lo descartado (T14).
-    Vapor: lineas sin pedestal (T4) mas el continuo MT_CKD."""
+    Vapor: lineas sin pedestal (T4) mas el continuo MT_CKD. peso_fn(nu): el peso del promedio (por defecto, Planck a
+    la temperatura T: el infrarrojo; en la luz, el espectro de la estrella). k_extra(nu, T, p_hPa): se suma (ozono)."""
     nu, dnu, grupo = mapa["nu"], mapa["dnu"], mapa["grupo"]
     n_g = len(mapa["pesos"])
     p = p_hPa / 1013.25
@@ -82,11 +118,13 @@ def k_grupos(lineas, isotopos, mapa, gas, p_hPa, T, vmr_self, u_max, umbral, mtc
         if mtckd is not None:
             from fase52_continuo import k_continuo
             k += k_continuo(nu, T, p_hPa, vmr_self, mtckd)
+    if k_extra is not None:
+        k = k + np.maximum(k_extra(nu, T, p_hPa), 0.0)
     if es_vapor:        # el vapor varia mucho: la cantidad del promedio es la de su propia fraccion molar (la de la tabla)
         u = max(vmr_self, 1e-12) * u_referencia(mapa, "aire", p_hPa)
     else:
-        u = u_referencia(mapa, gas, p_hPa)
-    peso = nu ** 3 / np.expm1(F.C2 * nu / T) * dnu
+        u = u_referencia(mapa, gas if gas in mapa["u_ref"] else "aire", p_hPa)
+    peso = (nu ** 3 / np.expm1(F.C2 * nu / T) if peso_fn is None else np.asarray(peso_fn(nu), dtype=float)) * dnu
     kg = F.media_transmision_por_grupo((k * u)[None, :], peso, grupo, n_g)[0] / u
     return kg, perdida
 
@@ -101,3 +139,23 @@ def fracciones_planck(mapa, T):
         B = nu ** 3 / np.expm1(F.C2 * nu / t) * dnu
         out[:, i] = np.bincount(grupo, weights=B, minlength=len(mapa["pesos"])) / B.sum()
     return out
+
+
+def fracciones_estrella(mapa, peso_fn):
+    """(grupos,): fraccion de la luz de la estrella de la banda que cae en cada grupo (peso_fn(nu): el espectro)."""
+    nu, dnu, grupo = mapa["nu"], mapa["dnu"], mapa["grupo"]
+    S = np.asarray(peso_fn(nu), dtype=float) * dnu
+    return np.bincount(grupo, weights=S, minlength=len(mapa["pesos"])) / S.sum()
+
+
+def rayleigh_grupos(mapa, peso_fn, seccion_fn):
+    """(grupos,): seccion eficaz de Rayleigh por molecula de aire en cada grupo, media pesada con la luz de la estrella
+    (seccion_fn(lambda_um) en cm^2; en una capa fina, el espesor optico de Rayleigh del grupo es esa media por la
+    columna de aire)."""
+    nu, dnu, grupo = mapa["nu"], mapa["dnu"], mapa["grupo"]
+    S = np.asarray(peso_fn(nu), dtype=float) * dnu
+    sig = seccion_fn(1e4 / nu)
+    n_g = len(mapa["pesos"])
+    num = np.bincount(grupo, weights=S * sig, minlength=n_g)
+    den = np.bincount(grupo, weights=S, minlength=n_g)
+    return np.where(den > 0, num / np.maximum(den, 1e-300), 0.0)

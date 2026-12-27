@@ -108,3 +108,88 @@ def test_descargar_luz_con_archivos_locales(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as e:
         D.main()
     assert "no_existe" in str(e.value)
+
+
+# ------------------------------------------------------------------------------------- 3.24.0: espectro, O3, CIA
+def test_espectro_por_numero_de_onda_de_un_cuerpo_negro():
+    """Los tramos de 1 cm^-1 de un cuerpo negro: suman lo mismo que fracciones_bandas en cada banda y son Planck."""
+    T = 5420.0
+    lam = np.geomspace(0.05, 5.5, 200000)
+    F_l = _planck_lam(lam, T)
+    bordes = np.arange(500.0, 50000.5, 1.0)
+    S = L.espectro_numero_de_onda(lam, F_l, bordes, T)
+    fr, _ = L.fracciones_bandas(lam, F_l, H.BANDAS_LUZ[:13], T)
+    for (a, b), f in zip(H.BANDAS_LUZ[:13], fr):
+        sel = (bordes[:-1] >= a) & (bordes[1:] <= b)
+        assert S[sel].sum() == pytest.approx(f, rel=1e-9)
+    nu = 0.5 * (bordes[1:] + bordes[:-1])
+    exacta = nu ** 3 / np.expm1(F.C2 * nu / T)
+    i = np.searchsorted(nu, 15000.0)
+    assert S[i] / S[i - 5000] == pytest.approx(exacta[i] / exacta[i - 5000], rel=1e-4)
+    assert S.sum() == pytest.approx(1.0, abs=2e-3)       # lo que falta: por debajo de 500 y por encima de 50 000 cm^-1
+
+
+def test_k_ozono_cero_fuera_de_los_datos(tmp_path):
+    lam = np.arange(213.0, 1100.0, 0.5)
+    filas = [f"{x:.2f} " + " ".join("1.00000e-19" for _ in range(11)) for x in lam]
+    (tmp_path / "o3.dat").write_text("\n".join(filas))
+    k = L.k_ozono(L.leer_serdyuchenko(tmp_path / "o3.dat"))
+    v = k(np.array([1e7 / 500.0, 1e7 / 210.0, 1e7 / 1200.0]), 250.0, 100.0)
+    assert v[0] == pytest.approx(1e-19) and v[1] == 0.0 and v[2] == 0.0
+
+
+def test_cia_por_molecula_de_aire_y_resumen(tmp_path):
+    bl = [{"par": "O2-O2", "T": 296.0, "nu": np.array([7000.0, 9000.0]), "k": np.array([1e-46, 1e-46])}]
+    k = L.k_cia_aire({"O2-O2": bl}, {"O2": 0.2, "N2": 0.8})
+    n = 1013.25e3 / (L.K_B_CGS * 296.0)                    # moleculas/cm^3 a 1013,25 hPa y 296 K
+    assert k(np.array([8000.0]), 296.0, 1013.25)[0] == pytest.approx(1e-46 * 0.04 * n, rel=1e-12)
+    assert k(np.array([8000.0]), 296.0, 506.625)[0] == pytest.approx(0.5e-46 * 0.04 * n, rel=1e-12)
+    dos = bl + [{"par": "O2-O2", "T": 296.0, "nu": np.array([8500.0, 9500.0]), "k": np.array([1e-46, 1e-46])}]
+    r = L.resumen_cia(dos)
+    assert len(r) == 2 and r[0][1] == 7000.0 and r[1][1] == 8500.0
+
+
+def test_preparar_espectro_s3n_con_modelos_de_cuerpo_negro(tmp_path, capsys):
+    """El programa con 'modelos' de cuerpo negro a 5300, 5400 y 5500 K: el espectro de 5420 K sale (casi) el de
+    Planck y el reparto entre bandas, el de Planck (la interpolacion en log del flujo no es exacta para Planck, pero
+    entre 5400 y 5500 K el error es < 1e-3 de cada fraccion)."""
+    import os
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "herramientas"))
+    import descargar_luz as DL
+    import preparar_espectro_s3n as PE
+    lam_A = np.geomspace(500.0, 55000.0, 60000)
+    _fits(tmp_path / "WAVE_PHOENIX-ACES-AGSS-COND-2011.fits", lam_A, -64)
+    for T, m in zip((5300, 5400, 5500), DL.MODELOS):
+        _fits(tmp_path / m, _planck_lam(lam_A * 1e-4, T) * 1e20)
+    with pytest.raises(SystemExit):                       # no son los archivos descargados
+        PE.calcular(str(tmp_path), 5420.0)
+    r = PE.calcular(str(tmp_path), 5420.0, comprobar=False)
+    sT4 = F.SIGMA * 5420.0 ** 4
+    exactas = np.array([F.planck_integral(a, b, 5420.0) for a, b in H.BANDAS_LUZ]) / sT4
+    assert np.allclose(r["fraccion_bandas_luz"], exactas, rtol=1e-3, atol=1e-5)
+    assert r["fuera_por_arriba"] < 1e-3 and r["S"].shape == (49500,)
+    assert "tramos solapados" not in PE.resumen_otros(str(tmp_path))      # sin archivos de colisiones: nada
+
+
+def test_preparar_espectro_del_sol(tmp_path):
+    """3.25.0: con --sol usa los modelos de 5700 y 5800 K de metalicidad solar (decision del 13/10/2026); a 5772 K
+    reparte la luz como Planck (con modelos de cuerpo negro)."""
+    import os
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "herramientas"))
+    import descargar_luz as DL
+    import preparar_espectro_s3n as PE
+    assert [n for n, _, q in DL.ARCHIVOS if q == "sol (modo Tierra)"] == DL.MODELOS_SOL
+    assert all("/Z-0.0/" in u for n, u, _ in DL.ARCHIVOS if n in DL.MODELOS_SOL)
+    lam_A = np.geomspace(500.0, 55000.0, 60000)
+    _fits(tmp_path / "WAVE_PHOENIX-ACES-AGSS-COND-2011.fits", lam_A, -64)
+    for T, m in zip((5700, 5800), DL.MODELOS_SOL):
+        _fits(tmp_path / m, _planck_lam(lam_A * 1e-4, T) * 1e20)
+    with pytest.raises(SystemExit):              # la rejilla de longitudes de onda SI tiene huella: la sintetica no vale
+        PE.calcular(str(tmp_path), PE.T_SOL, sol=True)
+    assert not set(DL.MODELOS_SOL) & set(DL.HUELLAS)          # las del Sol aun no estan apuntadas: no se exigen
+    r = PE.calcular(str(tmp_path), PE.T_SOL, comprobar=False, sol=True)
+    sT4 = F.SIGMA * PE.T_SOL ** 4
+    exactas = np.array([F.planck_integral(a, b, PE.T_SOL) for a, b in H.BANDAS_LUZ]) / sT4
+    assert np.allclose(r["fraccion_bandas_luz"], exactas, rtol=1e-3, atol=1e-5)

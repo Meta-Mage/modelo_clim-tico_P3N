@@ -64,38 +64,49 @@ def espectro_phoenix(ruta_onda, modelos, T):
     return lam, flujo
 
 
-def fracciones_bandas(lam_um, flujo_lam, bandas_cm1, T_cola):
-    """Fraccion de la luz de la estrella en cada banda (cm^-1). El flujo por longitud de onda se integra en
-    longitud de onda (trapecios); lo que queda mas alla del ultimo punto del modelo (5,5 µm en PHOENIX) se completa
-    con la cola de cuerpo negro a T_cola, escalada para coincidir con el modelo en su ultimo tramo. Devuelve
-    (fracciones por banda, fraccion total cubierta por las bandas)."""
+def integral_acumulada(lam_um, flujo_lam, T_cola):
+    """(funcion I(l), total): I(l) = integral del flujo por longitud de onda desde el principio del modelo hasta l (µm),
+    por trapecios; lo que queda mas alla del ultimo punto del modelo (5,5 µm en PHOENIX) se completa con la cola de
+    cuerpo negro a T_cola, escalada para coincidir con el flujo medio del ultimo 1 % del modelo. total = I(infinito).
+    I admite vectores."""
     lam = np.asarray(lam_um, dtype=float)
     F = np.asarray(flujo_lam, dtype=float)
     orden = np.argsort(lam)
     lam, F = lam[orden], F[orden]
     acumulado = np.concatenate([[0.0], np.cumsum(0.5 * (F[1:] + F[:-1]) * np.diff(lam))])
-    # cola: Planck en lambda escalado al flujo medio del ultimo 1 % del modelo
+
     def planck(l):
         return l ** -5 / np.expm1(C2_UM_K / (l * T_cola))
     sel = lam > lam[-1] * 0.99
     escala = np.mean(F[sel]) / np.mean(planck(lam[sel]))
     l_cola = np.geomspace(lam[-1], lam[-1] * 1e3, 20001)
     p = planck(l_cola) * escala
-    cola = float(np.sum(0.5 * (p[1:] + p[:-1]) * np.diff(l_cola)))
-    total = acumulado[-1] + cola
+    acum_cola = acumulado[-1] + np.concatenate([[0.0], np.cumsum(0.5 * (p[1:] + p[:-1]) * np.diff(l_cola))])
+    total = float(acum_cola[-1])
 
-    def integral_hasta(l):          # ∫ desde el principio hasta l (µm), con la cola si hace falta
-        if l <= lam[-1]:
-            return float(np.interp(l, lam, acumulado))
-        lc = l_cola[l_cola <= l]
-        pc = planck(lc) * escala
-        return acumulado[-1] + float(np.sum(0.5 * (pc[1:] + pc[:-1]) * np.diff(lc)))
-    fr = []
-    for a, b in bandas_cm1:
-        l_a, l_b = 1e4 / b, 1e4 / a
-        fr.append((integral_hasta(l_b) - integral_hasta(l_a)) / total)
-    fr = np.array(fr)
+    def integral_hasta(l):
+        l = np.asarray(l, dtype=float)
+        return np.where(l <= lam[-1], np.interp(l, lam, acumulado), np.interp(l, l_cola, acum_cola))
+    return integral_hasta, total
+
+
+def fracciones_bandas(lam_um, flujo_lam, bandas_cm1, T_cola):
+    """Fraccion de la luz de la estrella en cada banda (cm^-1), con integral_acumulada. Devuelve (fracciones por banda,
+    fraccion total cubierta por las bandas)."""
+    I, total = integral_acumulada(lam_um, flujo_lam, T_cola)
+    fr = np.array([(float(I(1e4 / a)) - float(I(1e4 / b))) / total for a, b in bandas_cm1])
     return fr, float(fr.sum())
+
+
+def espectro_numero_de_onda(lam_um, flujo_lam, bordes_cm1, T_cola):
+    """La luz de la estrella en tramos de numero de onda (bordes crecientes, cm^-1): fraccion del flujo TOTAL de la
+    estrella por cm^-1 en cada tramo (el flujo integrado en el tramo, dividido por su anchura). Mas alla del ultimo
+    punto del modelo, la cola de cuerpo negro de integral_acumulada; por debajo del primero (≈ 0,05 µm en PHOENIX),
+    nada."""
+    I, total = integral_acumulada(lam_um, flujo_lam, T_cola)
+    bordes = np.asarray(bordes_cm1, dtype=float)
+    acum = I(1e4 / bordes)                     # decreciente con nu
+    return (acum[:-1] - acum[1:]) / total / np.diff(bordes)
 
 
 # ---------------------------------------------------------------------------------------------------- el ozono
@@ -129,6 +140,17 @@ def seccion_ozono(lam_nm, T, datos):
     w = (Ts[i] - T) / (Ts[i] - Ts[i + 1])
     fila = (1 - w) * s[i] + w * s[i + 1]
     return np.interp(lam_nm, l, fila, left=np.nan, right=np.nan)
+
+
+def k_ozono(datos):
+    """Funcion k(nu cm^-1, T, p_hPa) -> cm^2/molecula del ozono de Serdyuchenko (para fase52_mapa: k_extra). Fuera de
+    sus datos (213-1100 nm: 9091-46948 cm^-1), 0: por debajo de 213 nm falta el final de la banda de Hartley (la luz
+    de la estrella alli es muy poca: se mide en preparar_espectro_s3n) y por encima de 1100 nm el ozono apenas absorbe
+    (sus lineas de HITRAN llegan hasta ~6000 cm^-1 y van aparte)."""
+    def k(nu, T, p_hPa):
+        v = seccion_ozono(1e7 / np.asarray(nu, dtype=float), T, datos)
+        return np.where(np.isfinite(v), np.maximum(v, 0.0), 0.0)
+    return k
 
 
 # ---------------------------------------------------------------------------------------------------- colisiones
@@ -182,3 +204,29 @@ def k_cia(bloques, nu, T):
                  + w * np.interp(nu[dentro], grupo[j + 1]["nu"], grupo[j + 1]["k"]))
         out[dentro] += np.maximum(v, 0.0)
     return out
+
+
+K_B_CGS = 1.380649e-16       # erg/K (exacta)
+
+
+def resumen_cia(bloques):
+    """Lista de (par, nu_min, nu_max, temperaturas) por tramo distinto de numero de onda, para ver si hay tramos que se
+    solapan (medidas distintas del mismo intervalo) antes de usarlos."""
+    por = {}
+    for b in bloques:
+        por.setdefault((b["par"], round(b["nu"][0], 3), round(b["nu"][-1], 3)), []).append(b["T"])
+    return [(par, a, c, sorted(Ts)) for (par, a, c), Ts in sorted(por.items(), key=lambda x: (x[0][0], x[0][1]))]
+
+
+def k_cia_aire(bloques_por_par, fracciones):
+    """Funcion k(nu, T, p_hPa) -> cm^2 por molecula de AIRE de la absorcion inducida por colisiones: la de cada par
+    (cm^5/molecula^2) por x_a x_b n, con n = p / (k T) moleculas/cm^3 (el espesor optico de una capa es este k por su
+    columna de aire). bloques_por_par: {"O2-O2": bloques, ...}; fracciones: {"O2": x, "N2": x}."""
+    def k(nu, T, p_hPa):
+        n = p_hPa * 1e3 / (K_B_CGS * T)                    # 1 hPa = 1000 dyn/cm^2
+        out = np.zeros(np.shape(nu))
+        for par, bl in bloques_por_par.items():
+            a, b = par.split("-")
+            out = out + k_cia(bl, nu, T) * fracciones[a] * fracciones[b] * n
+        return out
+    return k

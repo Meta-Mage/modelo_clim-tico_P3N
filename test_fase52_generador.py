@@ -99,3 +99,17 @@ def test_k_extra_se_suma_antes_de_ordenar():
     solo, _, n, _ = G.k_gas_banda(lin, iso, (5000, 5100), 0.5, 260.0, 0.0, 1e22, 1e-12,
                                   k_extra=lambda nu: np.full(len(nu), 2e-25))
     assert n == 0 and np.allclose(solo, 2e-25)
+
+
+def test_linea_sin_ensanchamiento_de_presion():
+    """Lineas de HITRAN con gamma_air = 0 (y sin ensanchamiento propio): solo Doppler. Antes daban NaN (0/0) en su
+    centro exacto, que es un punto de la rejilla adaptada (PC de Carlos, 13/10/2026). Ahora k es finito y es la
+    gaussiana de Doppler (Voigt con anchura de presion 0)."""
+    import fase52_lineas as L
+    nu, _ = G.rejilla_adaptada(999.0, 1001.0, np.array([1000.0]), np.array([0.0]), np.array([1e-3]))
+    assert np.any(nu == 1000.0)
+    with np.errstate(all="raise"):
+        k = G.k_rapido(nu, np.array([1e-20]), np.array([1000.0]), np.array([0.0]), np.array([1e-3]))
+    assert np.all(np.isfinite(k))
+    cerca = np.abs(nu - 1000.0) < 0.01
+    assert np.allclose(k[cerca], 1e-20 * L.voigt(nu[cerca], 1000.0, 1e-3, 0.0), rtol=1e-6)
