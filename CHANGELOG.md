@@ -7,6 +7,21 @@ En cada entrada:
 - **Clima exportado** dice si cambia el clima que M3N exporta por defecto para H3N.
 - **Pruebas** es el número de pruebas automáticas que pasan; "no consta" si no está documentado.
 
+## [3.25.1] — 2026-12-27
+
+- Fase: 6.4 (criterio de la 4.0.0) y documentación general.
+- Clima exportado: no cambia (el modelo no cambia).
+- Pruebas: 319 (ninguna nueva).
+- ARREGLO (NOMENCLATURA §3): solo documentación.
+
+### Añadido
+- `CRITERIO_4.0.0_P3N.md`: el criterio de `DISENO_FASE_6.4.md` §4.7 aplicado a P3N, con las cifras de la climatología de la 3.21.0. Aprobado por Carlos el 27/12/2026. El trabajo de la 4.0.0 (§4.8) está pendiente: el clima oficial sigue siendo el del modelo de 2 capas.
+- `ESTADO_M3N.md`: estado del proyecto, siguientes pasos y preguntas abiertas.
+- `CLAUDE.md`: instrucciones para trabajar en el repositorio con Claude Code.
+
+### Corregido
+- `README.md`: la tabla de documentación incluye `DISENO_FASE_6.4.md`, que faltaba (NOMENCLATURA §7), y los tres documentos nuevos.
+
 ## [3.25.0] — 2026-10-21
 
 - Fase: 5.2 (radiación por bandas y nubes).

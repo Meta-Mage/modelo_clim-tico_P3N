@@ -8,7 +8,7 @@ Desarrollado por Carlos (Meta-Mage) y Ozan. Forma parte del ecosistema técnico 
 - **C3N**: el editor de mapas (app web local), en su propio repositorio.
 - **H3N**: el espacio de trabajo que une los dos, en su propio repositorio.
 
-**Versión actual: `3.25.0`** (octubre de 2026). Versiones con [SemVer](https://semver.org/lang/es/) y fases con numeración jerárquica: la norma está en `NOMENCLATURA.md` y la historia en `CHANGELOG.md`.
+**Versión actual: `3.25.1`** (diciembre de 2026). Versiones con [SemVer](https://semver.org/lang/es/) y fases con numeración jerárquica: la norma está en `NOMENCLATURA.md` y la historia en `CHANGELOG.md`.
 
 Lo que se exporta es el **modelo de 2 capas** (fases 0–4; v2.4.3 con la corrección de la capa de mezcla, `DISENO_FASE_2.3.md` §14). Encima hay tres bloques programados, probados y **apagados** hasta validarlos, que no cambian el clima exportado:
 - la atmósfera de 20 capas (Fase 2.3, interruptor I10);
@@ -172,6 +172,10 @@ Uno por fase o etapa (`NOMENCLATURA.md` §7). Además: `NOMENCLATURA.md` (la nor
 | `DISENO_FASE_6.1.md` | Fase 6.1: aguas someras, validación con Williamson et al., límite de estabilidad de RAW |
 | `DISENO_FASE_6.2.md` | Fase 6.2: núcleo seco: Simmons y Burridge, semiimplícito, pruebas, hiperdifusión, Held y Suarez |
 | `DISENO_FASE_6.3.md` | Fase 6.3: acoplamiento con la física, equilibrio y climatología, modo Tierra, corrector de energía, validación y trazabilidad (§6) |
+| `DISENO_FASE_6.4.md` | Fase 6.4: P3N con el núcleo dinámico: criterio para la 4.0.0 (§4.7), decisiones, simulación y sensibilidad al océano (§8) |
+| `CRITERIO_4.0.0_P3N.md` | El criterio de la 4.0.0 aplicado a P3N, con sus cifras: aprobado por Carlos el 27/12/2026 |
+| `ESTADO_M3N.md` | Estado del proyecto y siguientes pasos |
+| `CLAUDE.md` | Instrucciones para Claude Code en este repositorio |
 
 ### Histórico
 
