@@ -57,7 +57,8 @@ def flujos_lbl(tau, nu, dnu, col, trozo=100000):
         s = slice(i0, i0 + trozo)
         x = nu[s][:, None]
         Bh = np.pi * F.C1 * x ** 3 / np.expm1(F.C2 * x / col["Th"][None, :])
-        u, d = F.dos_flujos(tau[:, s].T, dnu[s], Bh, Bh[:, -1])
+        Bs = np.pi * F.C1 * nu[s] ** 3 / np.expm1(F.C2 * nu[s] / col["Ts"])          # el suelo (4.3.0: puede no ser el aire)
+        u, d = F.dos_flujos(tau[:, s].T, dnu[s], Bh, Bs)
         U += u
         D += d
     return U, D

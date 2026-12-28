@@ -170,3 +170,33 @@ def test_media_de_transmision_grupo_opaco_finito():
     t = np.full((1, 10), 1e4)
     m = F.media_transmision_por_grupo(t, np.ones(10), np.zeros(10, dtype=int), 1)
     assert np.isfinite(m).all() and m[0, 0] == pytest.approx(-np.log(1e-300) / F.DIFUSIVIDAD)
+
+
+def test_dos_flujos_con_varios_angulos():
+    """T19 (4.3.0): sin reflexion, varios angulos son la media pesada de uno a uno; con reflexion, el suelo devuelve lo
+    mismo en todas las direcciones; y una columna isoterma sobre un suelo negro emite sigma T^4 con cualquier angulo."""
+    rng = np.random.default_rng(5)
+    t, w = rng.uniform(0.0, 2.0, (3, 6)), np.array([0.2, 0.3, 0.5])
+    Bh = np.linspace(150.0, 390.0, 7)
+    junto = np.array(F.dos_flujos(t, w, Bh, 390.0, angulos=F.ANGULOS))
+    suelto = sum(p * np.array(F.dos_flujos(t, w, Bh, 390.0, angulos=((s, 1.0),))) for s, p in F.ANGULOS)
+    assert np.allclose(junto, suelto, rtol=1e-13)
+    U, D = F.dos_flujos(t, w, Bh, 390.0, 0.9, F.ANGULOS)
+    assert np.isclose(U[-1], 0.9 * 390.0 + 0.1 * D[-1], rtol=1e-13)
+    U, D = F.dos_flujos(np.zeros_like(t), w, Bh, 390.0, 0.9, F.ANGULOS)
+    assert np.allclose(U, 0.9 * 390.0, rtol=1e-9) and np.all(D == 0)
+    U, _ = F.dos_flujos(t, w, np.full(7, 300.0), 300.0, angulos=F.ANGULOS)
+    assert np.allclose(U, 300.0, rtol=1e-9)
+
+
+@pytest.mark.parametrize("modo", ["log", "lineal"])
+def test_vapor_interpolado_en_linea_recta(tmp_path, modo):
+    """T21 (4.3.0): si k = a + b vmr (el continuo de MT_CKD a p y T fijas), entre nodos sale exacto; fuera, el extremo."""
+    vmr = np.array([1e-6, 1e-3, 1.5e-2, 6e-2])
+    k = np.broadcast_to((1e-24 + 3e-22 * vmr)[None, None, None, :, None], (1, 2, 2, 4, 2))
+    np.savez(tmp_path / "mapas_infrarrojo.npz", bandas=np.array([[630, 700]]), pesos=np.full((1, 2), 0.5),
+             T_fr=np.array([100.0, 350.0]), fraccion_planck=np.full((1, 2, 2), 0.5))
+    np.savez(tmp_path / "tabla_k_H2O.npz", k=k, p_hPa=np.array([1000.0, 1.0]), T_K=np.array([150.0, 330.0]), vmr=vmr)
+    v = np.array([1e-6, 4e-4, 8e-3, 2.6e-2, 6e-2, 0.2])
+    sale = F.TablasInfrarrojo(str(tmp_path), interpolacion=modo).k("H2O", np.full(6, 300.0), np.full(6, 288.0), v)
+    assert np.allclose(sale[0, 0], 1e-24 + 3e-22 * np.minimum(v, 6e-2), rtol=1e-12)

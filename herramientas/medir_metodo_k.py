@@ -9,6 +9,8 @@
 # Uso (en la carpeta de M3N, con el venv activado):
 #     python herramientas/medir_metodo_k.py                 # las 16 bandas; se puede cortar y relanzar
 #     python herramientas/medir_metodo_k.py --bandas 3 5
+#     python herramientas/medir_metodo_k.py --columnas-de ARCHIVO --salida CARPETA     # 4.3.0: otras columnas, las de
+#         columnas_comprobacion.py, con los mapas ya hechos de --mapas (sin PM)
 # Opciones: --hitran CARPETA, --columnas ref tropical polar, --capas 30, --hilos N, --salida outputs/metodo_k.
 #
 # Metodos: PM y PM+fr (la mezcla ordenada capa a capa, sin y con su fraccion de Planck: la mejor alternativa a T9) y
@@ -18,6 +20,7 @@
 # niveles; los LBL sirven para validar despues las tablas) e informe.txt, con el criterio de DISENO_FASE_5.2.md §7.
 
 import argparse
+import hashlib
 import multiprocessing as mp
 import os
 import shutil
@@ -31,6 +34,7 @@ AQUI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, AQUI)
 sys.path.insert(0, os.path.join(AQUI, "herramientas"))
 
+import columnas_comprobacion as CC   # noqa: E402
 import fase52_continuo as C          # noqa: E402
 import fase52_hitran as H            # noqa: E402
 import fase52_infrarrojo as F        # noqa: E402
@@ -74,8 +78,8 @@ def _k_capa(gas, nu, col, c):
 
 def tau_capa(args):
     """Espesor de la capa c de la columna de referencia, sumando los gases (para hacer el mapa)."""
-    Ts, c = args
-    col, nu = R.columna(W["capas"], Ts=Ts), np.array(_abrir("nu"))
+    col, c = args
+    nu = np.array(_abrir("nu"))
     tau = np.zeros(len(nu))
     for gas in W["datos"]:
         k, u = _k_capa(gas, nu, col, c)
@@ -93,8 +97,8 @@ def medir_capa(args):
     """La capa c de una columna: guarda su espesor total y devuelve (c, espesor de cada grupo con MAPA, espesor de los
     puntos g de la mezcla ordenada, {seminivel: fraccion de Planck de esos puntos}). Como medir_solapamiento.medir_banda:
     MAPA-trV, PM y fracciones_planck_mezcla."""
-    Ts, c, mapa = args
-    col, nu, dnu, grupo = R.columna(W["capas"], Ts=Ts), np.array(_abrir("nu")), np.array(_abrir("dnu")), np.array(_abrir("grupo"))
+    col, c, mapa, con_pm = args
+    nu, dnu, grupo = np.array(_abrir("nu")), np.array(_abrir("dnu")), np.array(_abrir("grupo"))
     n_g = len(mapa["pesos"])
     planck = nu ** 3 / np.expm1(F.C2 * nu / col["Tm"][c]) * dnu
     tau, tau_mapa = np.zeros(len(nu)), np.zeros(n_g)
@@ -108,9 +112,11 @@ def medir_capa(args):
         tau_mapa += F.media_transmision_por_grupo((k * up)[None, :], planck, grupo, n_g)[0] / up * u
         tau += k * u
     if not np.all(np.isfinite(tau)):
-        raise ValueError(f"espesor no finito: suelo {Ts} K, capa {c}")
+        raise ValueError(f"espesor no finito: suelo {col['Ts']} K, capa {c}")
     _abrir("tau", "r+")[c] = tau
     del planck
+    if not con_pm:
+        return c, tau_mapa, 0.0, {}
     g, pesos = K.nodos_g()
     orden = np.argsort(tau, kind="stable")
     Gc = np.cumsum(dnu[orden])
@@ -133,8 +139,7 @@ def angulos(n=4):
 
 def flujos_tramo(args):
     """Flujos linea a linea de un tramo de la banda: (con el factor de difusividad, con 4 angulos)."""
-    Ts, i0, i1 = args
-    col = R.columna(W["capas"], Ts=Ts)
+    col, i0, i1 = args
     tau, nu, dnu = np.array(_abrir("tau")[:, i0:i1]), np.array(_abrir("nu")[i0:i1]), np.array(_abrir("dnu")[i0:i1])
     a = np.array(flujos_lbl(tau, nu, dnu, col, TROZO))
     b = np.zeros_like(a)
@@ -154,10 +159,17 @@ def _hilos(n_nu, capas, hilos):
 
 
 def medir_banda(banda, ib, columnas, capas, hilos, datos_de, args_datos, fichero_mapa=None):
-    """{'LBL ref': (2, niveles), ...} y el mapa de la banda."""
-    datos, _ = datos_de(*args_datos, ib)
-    nu, dnu = R.rejilla_comun(datos, banda, R.columna(capas, Ts=R.COLUMNAS["ref"]))
-    del datos
+    """{'LBL ref': (2, niveles), ...} y el mapa de la banda. columnas: nombres de fase52_referencia.COLUMNAS, o (4.3.0)
+    {nombre: columna}, todas de 'capas' capas: entonces fichero_mapa tiene que existir (su rejilla y su mapa) y no hay PM."""
+    propias = isinstance(columnas, dict)
+    if propias:
+        with np.load(fichero_mapa) as d:
+            nu, dnu = d["nu"], d["dnu"]
+    else:
+        columnas = {nc: R.columna(capas, Ts=R.COLUMNAS[nc]) for nc in columnas}
+        datos, _ = datos_de(*args_datos, ib)
+        nu, dnu = R.rejilla_comun(datos, banda, R.columna(capas, Ts=R.COLUMNAS["ref"]))
+        del datos
     n = len(nu)
     g, pesos = K.nodos_g()
     hilos = _hilos(n, capas, hilos)
@@ -175,7 +187,7 @@ def medir_banda(banda, ib, columnas, capas, hilos, datos_de, args_datos, fichero
                         raise ValueError(f"{fichero_mapa} es de otra rejilla")
                     grupo = d["grupo"].astype(int)
             else:
-                list(pool.imap_unordered(tau_capa, [(R.COLUMNAS["ref"], c) for c in range(capas - 1, -1, -1)]))
+                list(pool.imap_unordered(tau_capa, [(R.columna(capas, Ts=R.COLUMNAS["ref"]), c) for c in range(capas - 1, -1, -1)]))
                 clave = np.concatenate(pool.map(clave_tramo, tramos, chunksize=1))
                 if not np.all(np.isfinite(clave)):
                     raise ValueError(f"mapa de la banda {banda}: espesores no finitos")
@@ -186,37 +198,43 @@ def medir_banda(banda, ib, columnas, capas, hilos, datos_de, args_datos, fichero
             u_ref["aire"] = col["n_aire"]
             mapa = {"pesos": np.bincount(grupo, weights=dnu, minlength=len(pesos)) / dnu.sum(), "pm_ref": col["pm"],
                     "u_ref": u_ref}
+            if propias:                   # la columna del mapa (30 capas), no una de 'capas' capas
+                with np.load(fichero_mapa) as d:
+                    mapa.update(pm_ref=d["pm_ref"], u_ref={k[6:]: d[k] for k in d.files if k.startswith("u_ref_")})
             if fichero_mapa and not os.path.exists(fichero_mapa):         # mismo formato que generar_tablas_k.hacer_mapa
                 np.savez_compressed(fichero_mapa + ".tmp.npz", nu=nu, dnu=dnu, grupo=grupo.astype(np.int16),
                                     pesos=mapa["pesos"], pm_ref=mapa["pm_ref"], banda=np.array(banda, float),
                                     **{f"u_ref_{x}": v for x, v in u_ref.items()})
                 os.replace(fichero_mapa + ".tmp.npz", fichero_mapa)
             res = {}
-            for nc in columnas:
-                Ts = R.COLUMNAS[nc]
-                col = R.columna(capas, Ts=Ts)
+            for nc, col in columnas.items():
                 t_mapa, t_pm = np.zeros((capas, len(pesos))), np.zeros((capas, len(pesos)))
                 fr_pm = np.zeros((len(pesos), capas + 1))
-                for c, a, b, fr in pool.imap_unordered(medir_capa, [(Ts, c, mapa) for c in range(capas - 1, -1, -1)]):
+                for c, a, b, fr in pool.imap_unordered(medir_capa, [(col, c, mapa, not propias) for c in range(capas - 1, -1, -1)]):
                     t_mapa[c], t_pm[c] = a, b
                     for h, v in fr.items():
                         fr_pm[:, h] = v
-                partes = pool.map(flujos_tramo, [(Ts, *t) for t in tramos], chunksize=1)
+                partes = pool.map(flujos_tramo, [(col, *t) for t in tramos], chunksize=1)
                 res[f"LBL {nc}"], res[f"LBL-ang {nc}"] = sum(p[0] for p in partes), sum(p[1] for p in partes)
                 Bb = F.planck_integral(banda[0], banda[1], col["Th"])
-                res[f"PM {nc}"] = np.array(flujos_terminos(t_pm, pesos, Bb))
-                res[f"PM+fr {nc}"] = np.array(flujos_terminos(t_pm, pesos, Bb, fr_pm))
-                fr = MP.fracciones_planck({"nu": nu, "dnu": dnu, "grupo": grupo, "pesos": mapa["pesos"]}, col["Th"])
+                if not propias:
+                    res[f"PM {nc}"] = np.array(flujos_terminos(t_pm, pesos, Bb))
+                    res[f"PM+fr {nc}"] = np.array(flujos_terminos(t_pm, pesos, Bb, fr_pm))
+                m_ = {"nu": nu, "dnu": dnu, "grupo": grupo, "pesos": mapa["pesos"]}
                 ok = mapa["pesos"] > 0
-                res[f"MAPA {nc}"] = np.array(flujos_terminos(t_mapa[:, ok], mapa["pesos"][ok], Bb, fr[ok]))
+                w = mapa["pesos"][ok]
+                Bg = MP.fracciones_planck(m_, col["Th"])[ok] * Bb[None, :] / w[:, None]
+                Bs = MP.fracciones_planck(m_, [col["Ts"]])[ok][:, 0] * F.planck_integral(banda[0], banda[1], [col["Ts"]])[0] / w
+                res[f"MAPA {nc}"] = np.array(F.dos_flujos(t_mapa[:, ok].T, w, Bg, Bs))
         return res, mapa, n, hilos
     finally:
         shutil.rmtree(carpeta)           # la temporal que ha creado esta misma funcion
 
 
 def errores(res, metodo, nc, capas, base="LBL"):
-    """Errores de los flujos (W/m2) y del calentamiento (K/dia) de un metodo en una columna."""
-    col = R.columna(capas, Ts=R.COLUMNAS[nc])
+    """Errores de los flujos (W/m2) y del calentamiento (K/dia) de un metodo en una columna. capas: cuantas (columnas de
+    fase52_referencia) o el dict {nombre: columna}."""
+    col = capas[nc] if isinstance(capas, dict) else R.columna(capas, Ts=R.COLUMNAS[nc])
     d = res[f"{metodo} {nc}"] - res[f"{base} {nc}"]
     q = F.calentamiento(d[0], d[1]) / (col["dp"] / R.G_P3N * R.CP) * 86400.0
     s = col["pm"] >= P_CALENTAMIENTO
@@ -230,6 +248,8 @@ def informe(por_banda, columnas, capas):
     def fila(nombre, e):
         return f"  {nombre:22s}{e['OLR']:9.3f}{e['suelo']:9.3f}{e['max']:12.3f}{e['q_rms']:9.3f}{e['q_max']:9.3f}"
     casos = (("MAPA", "LBL"), ("PM+fr", "LBL"), ("PM", "LBL"), ("LBL", "LBL-ang"))
+    if isinstance(capas, dict):
+        casos = (("MAPA", "LBL"), ("LBL", "LBL-ang"))
     nombres = {"LBL": "T19"}
     for ib in sorted(por_banda):
         L.append(f"Banda {ib} {H.BANDAS_IR[ib]}")
@@ -258,26 +278,33 @@ def main():
     ap.add_argument("--capas", type=int, default=30)
     ap.add_argument("--hilos", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--salida", default=os.path.join("outputs", "metodo_k"))
+    ap.add_argument("--columnas-de", default=None, help="archivo de columnas_comprobacion.py")
+    ap.add_argument("--mapas", default=os.path.join("outputs", "metodo_k", "mapas"), help="solo con --columnas-de")
     a = ap.parse_args()
-    os.makedirs(os.path.join(a.salida, "mapas"), exist_ok=True)
+    propias = CC.leer(a.columnas_de) if a.columnas_de else None
+    columnas, capas, mapas = a.columnas, a.capas, os.path.join(a.salida, "mapas")
+    clave = repr((a.columnas, a.capas))
+    if propias:
+        capas, mapas = len(next(iter(propias.values()))["pm"]), a.mapas
+        columnas, clave = list(propias), hashlib.sha256(open(a.columnas_de, "rb").read()).hexdigest()
+    os.makedirs(a.salida if propias else mapas, exist_ok=True)
     por_banda, t0 = {}, time.time()
     for j, ib in enumerate(a.bandas):
         f = os.path.join(a.salida, f"banda_{ib:02d}.npz")
-        clave = repr((a.columnas, a.capas))
         if os.path.exists(f):
             with np.load(f) as d:
                 if str(d["clave"]) == clave:
                     por_banda[ib] = {k: d[k] for k in d.files if k != "clave"}
         if ib not in por_banda:
             t1 = time.time()
-            res, _, n, h = medir_banda(H.BANDAS_IR[ib], ib, a.columnas, a.capas, a.hilos, leer_datos,
-                                       (a.hitran, tuple(R.GASES)), os.path.join(a.salida, "mapas", f"mapa_b{ib:02d}.npz"))
+            res, _, n, h = medir_banda(H.BANDAS_IR[ib], ib, propias or columnas, capas, a.hilos, leer_datos,
+                                       (a.hitran, tuple(R.GASES)), os.path.join(mapas, f"mapa_b{ib:02d}.npz"))
             np.savez(f + ".tmp.npz", clave=clave, **res)
             os.replace(f + ".tmp.npz", f)
             por_banda[ib] = res
             print(f"banda {ib:2d}: {n / 1e6:.1f} M puntos, {h} procesos, {(time.time() - t1) / 60:.1f} min | "
                   f"{j + 1}/{len(a.bandas)} | {(time.time() - t0) / 60:.0f} min en total", flush=True)
-    texto = "\n".join(informe(por_banda, a.columnas, a.capas))
+    texto = "\n".join(informe(por_banda, columnas, propias or capas))
     with open(os.path.join(a.salida, "informe.txt"), "w", encoding="utf-8") as f:
         f.write(texto + "\n")
     print(texto)

@@ -302,7 +302,7 @@ def main():
     hechas = sum(os.path.exists(os.path.join(dir_sal, "casillas_mapa", f"{g}_b{ib:02d}_p{ip:02d}.npz"))
                  for g, ib, ip, _, _ in lista)
     print(f"{len(lista)} casillas ({hechas} ya hechas); {a.hilos} hilos", flush=True)
-    t0, ahora = time.time(), 0
+    t0, hechas, ahora = time.time(), 0, 0           # las ya hechas pasan tambien por el bucle (dt = 0): no contarlas dos veces
     with mp.get_context("spawn").Pool(a.hilos) as pool:
         for f, dt in pool.imap_unordered(calcular, [(a.hitran, a.salida, t, luz_dir) for t in lista]):
             hechas += 1

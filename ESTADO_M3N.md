@@ -1,6 +1,6 @@
 # Estado de M3N y siguientes pasos
 
-**Puesto al día: 27/12/2026** (traspaso de la conversación de claude.ai a Claude Code). Leer junto con `CLAUDE.md`.
+**Puesto al día: 28/12/2026** (traspaso de la conversación de claude.ai a Claude Code). Leer junto con `CLAUDE.md`.
 Si algo de aquí contradice a un `DISENO_FASE_*.md` o al código, mandan ellos.
 **Convención:** ✅ comprobado (con dónde); ⚠️ sin comprobar; 🔶 propuesta de la IA pendiente de Carlos.
 
@@ -8,7 +8,7 @@ Si algo de aquí contradice a un `DISENO_FASE_*.md` o al código, mandan ellos.
 
 | Repo | Carpeta | Versión | Cómo se comprobó |
 |---|---|---|---|
-| M3N | `~/Documentos/B3N/github/M3N` | **4.2.0** | Pruebas pasadas en el PC con Claude Code (27/12) |
+| M3N | `~/Documentos/B3N/github/M3N` | **4.3.0** | Pruebas pasadas en el PC con Claude Code (28/12) |
 | H3N | `~/Documentos/B3N/github/H3N` | **v0.2.5** | Probada en Firefox con los climas reales (27/12) |
 | C3N | `~/Documentos/B3N/github/C3N` | v0.9.5 ⚠️ | El último dato es del 11/10; no se miró el 27/12 |
 
@@ -74,12 +74,14 @@ Sol; tablas de la luz (T25) y `TablasLuz`; solapamiento de nubes y McICA (T23); 
 
 **Siguientes pasos, en orden (casi todos son cálculos largos en el PC, por las noches):**
 1. ✅ La prueba de las tablas del infrarrojo (27/12, `DISENO_FASE_5.2.md` §7) y el generador compilado (4.1.0). El
-   cálculo completo, `python herramientas/generar_tablas_k.py`, son ~10,5 h más los mapas (se puede cortar con Ctrl+C y
-   relanzar: sigue donde lo dejó). **Lanzado el 27/12 a las 17:14**, tras el paso 2. La
+   cálculo completo **terminó el 28/12** (8 h 49 min; 2880 casillas): `~/Documentos/B3N/datos/tablas_k`. La
    prueba del 13/10 está apartada en `~/Documentos/B3N/datos/tablas_k_prueba_3.23.0`: Carlos puede borrarla.
 2. ✅ El error real de T9 con las líneas de verdad (27/12, `herramientas/medir_metodo_k.py`; `DISENO_FASE_5.2.md` §7):
-   cumple el criterio fijado antes. Quedan: (a) validar las tablas terminadas, con su interpolación, frente a los flujos
-   línea a línea guardados en `outputs/metodo_k/`; (b) decidir si se mejora el factor de difusividad 1,66 (T19).
+   cumple el criterio fijado antes. ✅ Las tablas terminadas, validadas (28/12, `validar_tablas_ir.py`): cumplen con dos
+   cambios aprobados por Carlos (4.3.0): vapor interpolado en línea recta (T21) y dos ángulos en lugar del 1,66 (T19).
+   **Pendiente, condición de Carlos para conectar la radiación:** la comprobación con siete columnas nuevas
+   (`outputs/metodo_k_comprobacion/`, criterio en `DISENO_FASE_5.2.md` §7). Si alguna supera el límite, se le dice sin
+   retocar nada.
 3. `python herramientas/descargar_luz.py` otra vez (bajará los dos modelos del Sol; sus nombres no se pudieron
    comprobar en el servidor ⚠️) y apuntar sus huellas en `descargar_luz.HUELLAS`; después
    `python herramientas/preparar_espectro_s3n.py` y `--sol`. Su salida dice si los tramos de las colisiones se solapan

@@ -10,9 +10,11 @@
 #     Oinas 1991 ⚠️; formulas como las describen Amundsen et al. 2017, A&A 598, A97, §2 ✅ leido el 13/10/2026).
 #   - columna_lbl / columna_ck: los flujos de una banda linea a linea (referencia) y con tablas k.
 #
-# T19 (provisional): factor de difusividad 1,66 (Elsasser 1942 ⚠️): el flujo difuso de una capa de espesor optico
-#     vertical tau se transmite como exp(-1,66 tau). Es la aproximacion habitual en el infrarrojo (RRTMG la usa en
-#     casi todas sus bandas ⚠️). Su error frente al calculo con varias direcciones se medira en la validacion (§4).
+# T19 (revisada en la 4.3.0): con las tablas, el flujo difuso se calcula con DOS angulos por hemisferio, los de
+#     Gauss-Jacobi-5 de Hogan (2023, QJRMS, doi:10.1002/qj.4598, tabla 1, N = 2 ✅). Antes, uno solo: el factor de
+#     difusividad 1,66 (Elsasser 1942, citado por Hogan 2023), que en la columna tropical daba casi 2 W/m^2 de error al
+#     suelo (DISENO_FASE_5.2.md §7). El 1,66 sigue en el promedio de las tablas (media_transmision_por_grupo) y por
+#     defecto en dos_flujos (medidas de T9).
 # T20 (provisional): la emision que cae fuera de las bandas (por debajo de 10 cm^-1 y por encima de 3250 cm^-1) se
 #     suma a la primera y a la ultima banda, para que la suma de las bandas sea exactamente sigma T^4 y el balance de
 #     energia de la superficie y de las capas cierre. Medido: fuera de 10-3250 cm^-1 queda menos del 0,05 % de sigma
@@ -23,7 +25,9 @@ import numpy as np
 C1 = 1.191042972e-8          # 2 h c^2, W m^-2 sr^-1 (cm^-1)^-4 (CODATA 2018)
 C2 = 1.438776877             # h c / k, cm K (CODATA 2018)
 SIGMA = 5.670374419e-8       # W m^-2 K^-4 (CODATA 2018)
-DIFUSIVIDAD = 1.66           # T19
+DIFUSIVIDAD = 1.66           # un solo angulo (T19 antes de la 4.3.0)
+# T19: [(1/mu, peso)] de Gauss-Jacobi-5 con N = 2, las cifras de la tabla 1 de Hogan (2023) (test: son las de la formula)
+ANGULOS = ((1.0 / 0.2509907356, 0.2300253764), (1.0 / 0.7908473988, 0.7699746236))
 
 _XG, _WG = np.polynomial.legendre.leggauss(64)
 
@@ -76,26 +80,34 @@ def _g1(x):
     return out
 
 
-def dos_flujos(dtau, pesos, Bh, Bs, emisividad=1.0):
+def dos_flujos(dtau, pesos, Bh, Bs, emisividad=1.0, angulos=((DIFUSIVIDAD, 1.0),)):
     """Flujos de infrarrojo (W/m^2) de un conjunto de terminos pseudo-monocromaticos.
     dtau: (terminos, n) espesor optico VERTICAL de cada capa (0 = la de arriba); pesos: (terminos,); Bh: (terminos, n+1)
     o (n+1,) emision de cuerpo negro (W/m^2) de cada termino en los seminiveles (la de abajo, con la temperatura del
     aire en superficie, como fase30_multicapa); Bs: emision de la superficie (escalar o (terminos,)); emisividad gris.
+    angulos: [(1/mu, peso)], los pesos suman 1; por defecto, uno solo con el factor de difusividad. Lo que refleja el
+    suelo sale igual en todas las direcciones (refleja el flujo total que le llega).
     Devuelve (U, D), (n+1,): suma pesada de los flujos ascendente y descendente en los seminiveles."""
     dtau = np.atleast_2d(np.asarray(dtau, dtype=float))
     m, n = dtau.shape
-    x = DIFUSIVIDAD * np.maximum(dtau, 0.0)
-    tr = np.exp(-x)
-    g1 = _g1(x)
     Bh = np.broadcast_to(np.asarray(Bh, dtype=float), (m, n + 1))
     Bs = np.broadcast_to(np.asarray(Bs, dtype=float), (m,))
-    D = np.zeros((m, n + 1))
-    for k in range(n):
-        D[:, k + 1] = D[:, k] * tr[:, k] + Bh[:, k + 1] * (1 - tr[:, k]) - (Bh[:, k + 1] - Bh[:, k]) * g1[:, k]
-    U = np.empty((m, n + 1))
-    U[:, n] = emisividad * Bs + (1.0 - emisividad) * D[:, n]
-    for k in range(n - 1, -1, -1):
-        U[:, k] = U[:, k + 1] * tr[:, k] + Bh[:, k] * (1 - tr[:, k]) + (Bh[:, k + 1] - Bh[:, k]) * g1[:, k]
+    D, U, capas = np.zeros((m, n + 1)), np.zeros((m, n + 1)), []
+    for sec, peso in angulos:
+        x = sec * np.maximum(dtau, 0.0)
+        tr, g1 = np.exp(-x), _g1(x)
+        d = np.zeros((m, n + 1))
+        for k in range(n):
+            d[:, k + 1] = d[:, k] * tr[:, k] + Bh[:, k + 1] * (1 - tr[:, k]) - (Bh[:, k + 1] - Bh[:, k]) * g1[:, k]
+        D += peso * d
+        capas.append((peso, tr, g1))
+    suelo = emisividad * Bs + (1.0 - emisividad) * D[:, n]
+    for peso, tr, g1 in capas:
+        u = np.empty((m, n + 1))
+        u[:, n] = suelo
+        for k in range(n - 1, -1, -1):
+            u[:, k] = u[:, k + 1] * tr[:, k] + Bh[:, k] * (1 - tr[:, k]) + (Bh[:, k + 1] - Bh[:, k]) * g1[:, k]
+        U += peso * u
     w = np.asarray(pesos, dtype=float)[:, None]
     return (w * U).sum(axis=0), (w * D).sum(axis=0)
 
@@ -219,8 +231,10 @@ class TablasInfrarrojo:
     """Las tablas k del infrarrojo con mapa espectral fijo (herramientas/generar_tablas_k.py, 3.23.0) y el calculo de
     los flujos de una columna con ellas: espesor optico de cada grupo = suma de los gases (u k), emision de cada grupo
     = su fraccion de Planck por la emision de la banda (T20).
-    Interpolacion en la rejilla de las tablas: lineal en ln p y en T, de ln k ("log", por defecto) o de k ("lineal");
-    en la fraccion de vapor, en su logaritmo (con el mismo k o ln k). Fuera de la rejilla, el extremo."""
+    Interpolacion en la rejilla de las tablas: lineal en ln p y en T, de ln k ("log", por defecto) o de k ("lineal").
+    En la fraccion molar del vapor (T21, 4.3.0), k lineal en la fraccion: a p y T fijas, el continuo MT_CKD es
+    exactamente lineal en ella y la anchura de Lorentz de las lineas (HITRAN), tambien. Antes, ln k en su logaritmo:
+    exageraba k entre nodos. Fuera de la rejilla, el extremo."""
 
     def __init__(self, carpeta, gases=None, interpolacion="log"):
         import os
@@ -264,21 +278,18 @@ class TablasInfrarrojo:
         vmr_h2o = np.broadcast_to(np.asarray(vmr_h2o, dtype=float), p_hPa.shape)
         ip, fp = self._indice(np.log(p_hPa), t["lp"])
         it, ft = self._indice(T, t["T"])
-        if len(t["vmr"]) > 1:            # en ln de la fraccion molar (rejilla logaritmica de generar_tablas_k)
-            iv, fv = self._indice(np.log(np.maximum(vmr_h2o, 1e-12)), np.log(t["vmr"]))
+        if len(t["vmr"]) > 1:
+            iv, fv = self._indice(vmr_h2o, t["vmr"])
         else:
             iv, fv = np.zeros_like(ip), np.zeros(np.shape(ip))
         K = t["k"]                                                # (bandas, p, T, vmr, grupos)
         out = 0.0
         for a, wa in ((0, 1 - fp), (1, fp)):
             for b, wb in ((0, 1 - ft), (1, ft)):
+                v0, v1 = (K[:, ip + a, it + b, np.minimum(iv + c, K.shape[3] - 1), :] for c in (0, 1))
+                v = (1 - fv)[None, :, None] * v0 + fv[None, :, None] * v1       # (bandas, capas, grupos)
                 if self.interpolacion == "log":
-                    def val(c):
-                        return np.log(np.maximum(K[:, ip + a, it + b, np.minimum(iv + c, K.shape[3] - 1), :], 1e-300))
-                else:
-                    def val(c):
-                        return K[:, ip + a, it + b, np.minimum(iv + c, K.shape[3] - 1), :]
-                v = (1 - fv)[None, :, None] * val(0) + fv[None, :, None] * val(1)       # (bandas, capas, grupos)
+                    v = np.log(np.maximum(v, 1e-300))
                 out = out + (wa * wb)[None, :, None] * v
         if self.interpolacion == "log":
             out = np.exp(out)
@@ -298,8 +309,8 @@ class TablasInfrarrojo:
         T = np.atleast_1d(np.asarray(T, dtype=float))
         return np.array([np.interp(T, self.T_fr, self.fr[ib, j]) for j in range(self.fr.shape[1])])
 
-    def flujos(self, p_hPa, T, Th, Ts, u, vmr_h2o, emisividad=1.0):
-        """Flujos de infrarrojo (U, D) en los seminiveles (W/m^2), suma de las bandas de las tablas.
+    def flujos(self, p_hPa, T, Th, Ts, u, vmr_h2o, emisividad=1.0, angulos=ANGULOS):
+        """Flujos de infrarrojo (U, D) en los seminiveles (W/m^2), suma de las bandas de las tablas (T19: dos angulos).
         Th: temperatura en los seminiveles (la de abajo, la del aire en superficie); Ts: la del suelo."""
         tau = self.espesores(p_hPa, T, u, vmr_h2o)
         Bh = planck_banda(self.bandas, Th) if len(self.bandas) == 16 else \
@@ -313,6 +324,6 @@ class TablasInfrarrojo:
             frh = self.fraccion(ib, Th)[ok]
             frs = self.fraccion(ib, [Ts])[ok][:, 0]
             u_, d_ = dos_flujos(tau[ib][ok], w, frh * Bh[ib][None, :] / w[:, None],
-                                frs * float(np.ravel(Bs[ib])[0]) / w, emisividad)
+                                frs * float(np.ravel(Bs[ib])[0]) / w, emisividad, angulos)
             U, D = U + u_, D + d_
         return U, D

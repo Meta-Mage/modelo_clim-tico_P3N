@@ -47,3 +47,29 @@ def test_angulos():
     for tau in (0.0, 0.1, 0.5, 1.0, 3.0):
         t = sum(w * np.exp(-s * tau) for s, w in MK.angulos())
         assert abs(t - 2 * expn(3, tau)) < 1e-3
+
+
+def test_columnas_propias(tmp_path):
+    """4.3.0: con las columnas dadas una a una sale lo mismo que por su nombre; guardar y leer no las cambia; y si el
+    suelo esta mas caliente que el aire, solo cambia el flujo hacia arriba."""
+    import columnas_comprobacion as CC
+    fm, fc = str(tmp_path / "mapa.npz"), str(tmp_path / "columnas.npz")
+    res, _, _, _ = MK.medir_banda(BANDA, 0, ["polar"], 5, 2, datos_de, (), fm)
+    col = R.columna(5, Ts=R.COLUMNAS["polar"])
+    CC.guardar(fc, {"igual": col, "suelo_caliente": {**col, "Ts": col["Ts"] + 20.0}})
+    otra, _, _, _ = MK.medir_banda(BANDA, 0, CC.leer(fc), 5, 2, datos_de, (), fm)
+    for m in ("LBL", "LBL-ang", "MAPA"):
+        assert np.allclose(otra[f"{m} igual"], res[f"{m} polar"], rtol=1e-12)
+        assert np.allclose(otra[f"{m} suelo_caliente"][1], res[f"{m} polar"][1], rtol=1e-12)
+        assert np.all(otra[f"{m} suelo_caliente"][0] > res[f"{m} polar"][0])
+    assert MK.errores(otra, "LBL", "igual", CC.leer(fc), "LBL")["max"] == 0.0
+
+
+def test_columnas_extremas():
+    """Capas ordenadas, vapor positivo y dentro de las tablas (<= 6 %), y 180 DU de ozono."""
+    import columnas_comprobacion as CC
+    import fase52_ozono as OZ
+    for col in CC.extremas().values():
+        x = col["vmr"]["H2O"]
+        assert np.all(np.diff(col["pm"]) > 0) and x.min() >= 3e-6 and x.max() <= 0.06
+        assert np.isclose(OZ.columna_DU(col["ph"], col["vmr"]["O3"], R.G_P3N), 180.0, rtol=1e-3)

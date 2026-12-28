@@ -7,6 +7,25 @@ En cada entrada:
 - **Clima exportado** dice si cambia el clima que M3N exporta por defecto para H3N.
 - **Pruebas** es el número de pruebas automáticas que pasan; "no consta" si no está documentado.
 
+## [4.3.0] — 2026-12-28
+
+- Fase: 5.2 (radiación por bandas y nubes).
+- Clima exportado: no cambia (todo lo de la 5.2 sigue sin conectar).
+- Pruebas: 356 (7 nuevas).
+- MENOR (NOMENCLATURA §3): capacidad nueva, sin conectar. Los dos cambios los aprobó Carlos el 28/12/2026.
+
+### Añadido
+- `herramientas/validar_tablas_ir.py`: las tablas del infrarrojo terminadas (2880 casillas) frente al línea a línea. Tal como se iban a usar no cumplían el criterio (hasta 4,66 W/m² al suelo); con los dos cambios de abajo, sí (1,66 como mucho). Detalle y fuentes en `DISENO_FASE_5.2.md` §7.
+- `herramientas/columnas_comprobacion.py` y `medir_metodo_k.py --columnas-de`: siete columnas nuevas (cuatro del clima de P3N y tres extremas) para comprobarlo antes de conectar la radiación, con el criterio fijado antes de medir.
+
+### Cambiado
+- `fase52_infrarrojo.TablasInfrarrojo` (y `TablasLuz`, que la hereda): el vapor se interpola en línea recta en su fracción molar, no en su logaritmo (T21).
+- `TablasInfrarrojo.flujos`: dos ángulos por hemisferio, Gauss-Jacobi-5 (Hogan 2023, tabla 1), en lugar del factor de difusividad 1,66 (T19). El infrarrojo tarda un 27 % más.
+- `medir_solapamiento.flujos_lbl` admite un suelo a distinta temperatura que el aire.
+
+### Corregido
+- `herramientas/generar_tablas_k.py`: al reanudar, la barra contaba dos veces las casillas ya hechas. Las tablas no estaban afectadas.
+
 ## [4.2.0] — 2026-12-27
 
 - Fase: 5.2 (radiación por bandas y nubes).

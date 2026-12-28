@@ -520,6 +520,33 @@ Los errores están en fracción de la luz de la banda. La causa: los dos grupos 
 - **Los dos errores juntos** (MAPA con 1,66 frente a línea a línea con 4 ángulos): al suelo, +0,63, **+3,21** y +1,77 W/m²; al espacio, −0,51, −0,68 y −0,93. En la columna tropical se suman en el mismo sentido y pasan de los 2 W/m². El criterio se fijó solo para T9, así que esto no lo incumple, pero **T19 queda por revisar** antes de conectar la radiación. Está en el dos flujos del modelo; por ver si hay que rehacer algo de las tablas, cuyo promedio también usa 1,66.
 - **Límites de la medida:** tres columnas sin nubes; no incluye la interpolación en la rejilla de las tablas (T15) ni el descarte de T14, que se medirán con las tablas terminadas.
 
+**Las tablas completas y su validación (4.3.0, 28/12/2026; medido en el PC de Carlos):** 2880 casillas de 2880, todas finitas (27/12, de 17:14 a 2:03). Con `herramientas/validar_tablas_ir.py`, frente al línea a línea con 4 ángulos, el uso previsto hasta entonces **no cumplía** el criterio de arriba: hasta 4,66 W/m² al suelo en «tropical» (2,79 solo por las tablas, sin contar el factor 1,66). Se encontraron dos causas y Carlos aprobó los dos cambios (28/12/2026). El límite no se ha tocado ni se ha ajustado ningún parámetro.
+
+- **T21 revisada: entre dos fracciones de vapor de la tabla, k se interpola en línea recta** (antes, ln k en el logaritmo de la fracción).
+  - **Por qué:** a presión y temperatura fijas, el continuo es lineal en la fracción molar x del agua: el propio es proporcional a x y el ajeno, a (1 − x) (código oficial de MT_CKD, `mt_ckd_h2o_module.f90`, líneas 147 y 163, leído el 28/12/2026 ✅). La anchura de Lorentz de las líneas también: γ = (T_ref/T)^n [γ_aire (p − p_propia) + γ_propia p_propia] (HITRAN, «Definitions and Units», leído el 28/12/2026 ✅). Una recta interpolada en logaritmos sale siempre por encima entre los nodos.
+  - **Aproximación que queda:** el k de cada grupo es un promedio de la transmisión, que no es exactamente lineal en x.
+  - **Otros lo hacen distinto:** ecCKD interpola k linealmente en el logaritmo de la fracción (`radiation_ecckd.F90` de ecRad, leído el 28/12/2026 ✅). Con los 7 nodos de M3N eso da más error: +7,34 W/m² al suelo en «tropical», con el factor 1,66.
+  - **Medido:** lo que añade interpolar en la rejilla, al suelo en «tropical», baja de +1,45 a +0,29 W/m². `TablasLuz` hereda el cambio (la física es la misma); se medirá con las tablas de la luz.
+- **T19 revisada: dos ángulos por hemisferio, Gauss-Jacobi-5**, en lugar del factor 1,66.
+  - **Fuente:** Hogan (2023), *Q. J. R. Meteorol. Soc.*, doi:10.1002/qj.4598, **tabla 1 (pág. 6), columna «Gauss–Jacobi-5», N = 2** ✅ (PDF original leído el 28/12/2026; sha256 d4b4f756…): μ = 0,2509907356 y 0,7908473988; pesos 0,2300253764 y 0,7699746236. Una prueba comprueba que son los de su fórmula (ec. 10, con γ = 3).
+  - **Por qué esa y no otra:** es la que recomienda para modelos del clima que pasen de 2 a entre 4 y 8 flujos, también con nubes; su «Optimized» es algo mejor sin nubes, pero está ajustada a perfiles de la Tierra (principio 2).
+  - **Medido** (mismas tablas, frente a 32 ángulos): el peor nivel baja de 1,97 a 0,24 W/m² en «tropical». Con tres ángulos sería 0,04, pero el error total apenas mejora (1,50 frente a 1,66).
+  - **Coste, medido:** el infrarrojo de una columna de 30 capas pasa de 10,3 a 13,0 ms (**+27 %**); la parte de los dos flujos sola, ×1,93. El resto (interpolar y Planck) no depende de los ángulos. Al acelerar ese resto, el porcentaje subirá.
+  - **El promedio de las tablas sigue usando 1,66** (`media_transmision_por_grupo`): su efecto está incluido en los errores de abajo, así que no hay que rehacerlas.
+
+| Columna | al espacio | al suelo | peor nivel | calentamiento |
+|---|---|---|---|---|
+| «ref» | −0,63 | +1,16 | 1,16 | 0,033 |
+| «tropical» | −0,73 | +1,66 | 1,66 | 0,034 |
+| «polar» | −1,04 | +1,34 | 1,37 | 0,016 |
+
+El criterio **SE CUMPLE** en estas tres columnas (W/m² y K/día, error completo frente a 4 ángulos). Pero son las mismas con las que se decidió.
+
+**Comprobación con columnas nuevas, fijada el 28/12/2026 ANTES de medir** (condición de Carlos para conectar la radiación): siete columnas elegidas por regla en `herramientas/columnas_comprobacion.py`, con las 20 capas de M3N y ozono de 180 DU.
+- Cuatro son celdas del último día de la simulación de P3N (3.21.0): la de más vapor, la de vapor mediano, la del suelo más caliente (335 K) y la del suelo más frío (239 K). Tres son extremas: cálida y muy húmeda (308 K), desierto (310 K, 10 % de humedad) y muy fría con inversión (235 K).
+- **El mismo criterio:** flujos a menos de 2 W/m² en todos los niveles y calentamiento cuadrático medio de menos de 0,15 K/día hasta 4 hPa, en las siete.
+- **Si alguna lo supera, se le dice a Carlos sin retocar nada**, y la radiación no se conecta hasta que decida.
+
 **Lo que queda pendiente de la 5.2, en orden:**
 - **El infrarrojo por bandas** con las tablas k y el dos flujos que ya tiene M3N (T5).
 - **Los datos:**
