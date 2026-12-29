@@ -7,6 +7,24 @@ En cada entrada:
 - **Clima exportado** dice si cambia el clima que M3N exporta por defecto para H3N.
 - **Pruebas** es el número de pruebas automáticas que pasan; "no consta" si no está documentado.
 
+## [4.5.0] — 2026-12-29
+
+- Fase: 5.2 (radiación por bandas y nubes).
+- Clima exportado: no cambia (todo lo de la 5.2 sigue sin conectar).
+- Pruebas: 360 (1 nueva).
+- MENOR (NOMENCLATURA §3): capacidad nueva, sin conectar. El reparto lo aprobó Carlos el 29/12/2026.
+
+### Añadido
+- `fase52_mapa.REPARTO_IR` y `repartir`: 352 grupos en el infrarrojo en lugar de 256, con siete bandas repartidas de otra forma; en cuatro de ellas, también según el gas que domina.
+- `columnas_comprobacion.py --segundo-juego`: otras siete columnas para comprobarlo, distintas de las usadas para elegir.
+
+### Cambiado
+- `generar_tablas_k.py` admite bandas con distinto número de grupos, guarda el reparto en cada mapa y se niega a mezclar repartos en una carpeta. Las tablas nuevas van en `tablas_k_4.5.0`.
+
+### Medido (sin conectar nada)
+- **Las tablas de 352 grupos cumplen el criterio** (2 W/m² y 0,15 K/día) en siete columnas nuevas, no usadas para elegir el reparto (peor, 1,51 W/m² y 0,092 K/día), y en las diez de antes (1,68 y 0,098). El infrarrojo tarda un 7 % más.
+- Los repartos de la luz: ninguno de los previstos llega al objetivo; uno a medida de 409 grupos, sí (1,499 W/m²; solo el método). Aprobado por Carlos el 29/12/2026; sus tablas y su comprobación van aparte.
+
 ## [4.4.0] — 2026-12-29
 
 - Fase: 5.2 (radiación por bandas y nubes).

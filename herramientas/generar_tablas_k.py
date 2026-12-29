@@ -170,10 +170,14 @@ def hacer_mapa(args_tarea):
     import fase52_mapa as MP
     luz = luz_dir is not None
     fichero = os.path.join(_carpeta(salida, luz), "mapas", f"mapa_b{ib:02d}.npz")
+    banda = _bandas(luz)[ib]
+    reparto = "K16" if luz else MP.REPARTO_IR.get(tuple(banda), "K16")
     if os.path.exists(fichero):
+        with np.load(fichero) as d:
+            if len(d["pesos"]) != int(reparto[1:]) or (str(d["reparto"]) if "reparto" in d.files else "K16") != reparto:
+                raise RuntimeError(f"{fichero} tiene otro reparto en grupos (ahora, {reparto}): usa otra carpeta con --salida")
         return fichero, 0.0
     t0 = time.time()
-    banda = _bandas(luz)[ib]
     datos = {}
     for g in gases:
         if g == "CIA" or (g == "O2" and not luz):   # O2: sin lineas que cuenten en el infrarrojo termico de P3N
@@ -188,9 +192,9 @@ def hacer_mapa(args_tarea):
             extra["CIA"] = k_cia
         mp_ = MP.mapa_banda(datos, banda, _mtckd(hitran), umbral_tau=UMBRAL_TAU_LUZ, k_extra=extra, trozo=TROZO)
     else:
-        mp_ = MP.mapa_banda(datos, banda, _mtckd(hitran))
+        mp_ = MP.mapa_banda(datos, banda, _mtckd(hitran), reparto=reparto, trozo=None if reparto == "K16" else TROZO)
     np.savez_compressed(fichero + ".tmp.npz", nu=mp_["nu"], dnu=mp_["dnu"], grupo=mp_["grupo"], pesos=mp_["pesos"],
-                        pm_ref=mp_["pm_ref"], banda=np.array(banda, float),
+                        pm_ref=mp_["pm_ref"], banda=np.array(banda, float), reparto=reparto,
                         **{f"u_ref_{g}": v for g, v in mp_["u_ref"].items()})
     os.replace(fichero + ".tmp.npz", fichero)
     return fichero, time.time() - t0
@@ -260,7 +264,7 @@ def main():
     import fase52_hitran as H
     ap = argparse.ArgumentParser(description="Tablas k del infrarrojo (o de la luz, --luz) de M3N (Fase 5.2)")
     ap.add_argument("--hitran", default=os.path.expanduser("~/Documentos/B3N/datos/hitran"))
-    ap.add_argument("--salida", default=os.path.expanduser("~/Documentos/B3N/datos/tablas_k"))
+    ap.add_argument("--salida", default=os.path.expanduser("~/Documentos/B3N/datos/tablas_k_4.5.0"))
     ap.add_argument("--gases", nargs="+", default=None, help="por defecto, sin O2 en el infrarrojo; en la luz, con O2 y las colisiones (CIA, 4.4.0)")
     ap.add_argument("--bandas", type=int, nargs="+", default=None)
     ap.add_argument("--luz", action="store_true", help="las 14 bandas de la luz (en la subcarpeta luz/)")
@@ -327,8 +331,12 @@ def main():
     # juntar
     import fase52_mapa as MP
     mapas = [cargar_mapa(a.salida, ib, luz) for ib in bandas]
-    n_g = len(mapas[0]["pesos"])
-    pesos = np.array([m["pesos"] for m in mapas])
+    # bandas con distinto numero de grupos: se rellena hasta el mayor con grupos de peso 0, que nadie usa
+    n_g = max(len(m["pesos"]) for m in mapas)
+
+    def relleno(x):
+        return np.pad(x, [(0, n_g - x.shape[0])] + [(0, 0)] * (x.ndim - 1))
+    pesos = np.array([relleno(m["pesos"]) for m in mapas])
     if luz:
         import fase52_rayleigh as RY
         peso_fn = _datos_luz(luz_dir)[0]
@@ -342,7 +350,7 @@ def main():
                                                    for m in mapas]),
                             metodo="mapa (T9, luz T25)")
     else:
-        fr = np.array([MP.fracciones_planck(m, T_FR) for m in mapas])
+        fr = np.array([relleno(MP.fracciones_planck(m, T_FR)) for m in mapas])
         np.savez_compressed(os.path.join(a.salida, "mapas_infrarrojo.npz"), bandas=np.array([todas[i] for i in bandas]),
                             indices_banda=np.array(bandas), pesos=pesos, T_fr=T_FR, fraccion_planck=fr,
                             metodo="mapa (T9)")
@@ -353,7 +361,7 @@ def main():
         for jb, ib in enumerate(bandas):
             for ip in range(len(P_HPA)):
                 d = np.load(os.path.join(dir_sal, "casillas_mapa", f"{g}_b{ib:02d}_p{ip:02d}.npz"))
-                k[jb, ip], perd[jb, ip] = d["k"], d["perdida"]
+                k[jb, ip, ..., :d["k"].shape[-1]], perd[jb, ip] = d["k"], d["perdida"]
         np.savez_compressed(os.path.join(dir_sal, f"tabla_k_{g}.npz"), k=k, perdida_cm1=perd,
                             bandas=np.array([todas[i] for i in bandas]), indices_banda=np.array(bandas),
                             p_hPa=P_HPA, T_K=T_K, vmr=np.array(vmrs), umbral=UMBRAL, u_max=U_MAX[g],

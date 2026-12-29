@@ -172,6 +172,9 @@ def medir_banda(banda, ib, columnas, capas, hilos, datos_de, args_datos, fichero
         del datos
     n = len(nu)
     g, pesos = K.nodos_g()
+    if propias:                           # los grupos, los del mapa (4.5.0: no siempre 16)
+        with np.load(fichero_mapa) as d:
+            pesos = d["pesos"]
     hilos = _hilos(n, capas, hilos)
     tramos = [(i, min(i + 5 * TROZO, n)) for i in range(0, n, 5 * TROZO)]
     base = "/dev/shm" if os.path.isdir("/dev/shm") and shutil.disk_usage("/dev/shm").free > 1.2 * capas * n * 8 else None
@@ -279,7 +282,7 @@ def main():
     ap.add_argument("--hilos", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--salida", default=os.path.join("outputs", "metodo_k"))
     ap.add_argument("--columnas-de", default=None, help="archivo de columnas_comprobacion.py")
-    ap.add_argument("--mapas", default=os.path.join("outputs", "metodo_k", "mapas"), help="solo con --columnas-de")
+    ap.add_argument("--mapas", default=os.path.join("outputs", "metodo_k", "mapas"), help="solo con --columnas-de (4.5.0: los del reparto nuevo, en mapas/ de la carpeta de las tablas)")
     a = ap.parse_args()
     propias = CC.leer(a.columnas_de) if a.columnas_de else None
     columnas, capas, mapas = a.columnas, a.capas, os.path.join(a.salida, "mapas")

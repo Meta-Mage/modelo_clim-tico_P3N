@@ -183,3 +183,24 @@ def test_comparar_tablas(tmp_path):
     assert CT.comparar(ref, carpeta("redondeo", k=1.0 + 1e-14))[0]
     for i, malo in enumerate((dict(k=1.0 + 1e-5), dict(k=float("nan")), dict(grupo=1), dict(casillas=("a",)))):
         assert not CT.comparar(ref, carpeta(f"malo{i}", **malo))[0], malo
+
+
+def test_repartos_en_grupos(datos):
+    """4.5.0: K32 parte en dos cada grupo de K16; G16 y G32 son los de medir_grupos.py; y el reparto de las 16 bandas
+    suma 352 grupos."""
+    import fase52_hitran as H
+    import medir_grupos as MG
+    rng = np.random.default_rng(3)
+    clave, dnu, gas = rng.random(5000) * 30, rng.random(5000) + 0.1, rng.integers(0, 5, 5000)
+    g16, _ = MP.repartir(clave, dnu)
+    assert np.array_equal(MP.repartir(clave, dnu, "K32")[0] // 2, g16)
+    celda = MG.celdas_finas(clave, dnu, MP.K.nodos_g()[1]) * 5 + gas
+    principal = int(np.bincount(gas, weights=dnu).argmax())
+    for o in ("K16", "K32", "G16", "G32"):
+        g, n = MP.repartir(clave, dnu, o, gas, 5)
+        assert n == int(o[1:]) and np.array_equal(MG.reparto(o, principal, 5)[celda], g)
+    assert set(MP.REPARTO_IR) <= set(H.BANDAS_IR)
+    assert sum(int(MP.REPARTO_IR.get(b, "K16")[1:]) for b in H.BANDAS_IR) == 352
+    m = MP.mapa_banda(datos, (660, 670), None, n_capas=6, reparto="G32", trozo=3000)
+    k = MP.mapa_banda(datos, (660, 670), None, n_capas=6, reparto="K32", trozo=3000)
+    assert len(m["pesos"]) == 32 and m["pesos"].sum() == pytest.approx(1.0) and np.array_equal(m["grupo"] // 2 , k["grupo"] // 2)

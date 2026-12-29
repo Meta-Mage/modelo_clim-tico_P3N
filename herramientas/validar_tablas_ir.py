@@ -54,7 +54,7 @@ def flujos_bandas(TI, col, angulos):
 
 def main():
     ap = argparse.ArgumentParser(description="Valida las tablas k del infrarrojo frente al linea a linea (Fase 5.2)")
-    ap.add_argument("--tablas", default=os.path.expanduser("~/Documentos/B3N/datos/tablas_k"))
+    ap.add_argument("--tablas", default=os.path.expanduser("~/Documentos/B3N/datos/tablas_k_4.5.0"))
     ap.add_argument("--lbl", default=os.path.join("outputs", "metodo_k"))
     ap.add_argument("--capas", type=int, default=30)
     a = ap.parse_args()

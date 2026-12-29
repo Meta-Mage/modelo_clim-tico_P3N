@@ -76,6 +76,34 @@ def extremas(n=20):
     return out
 
 
+def segundo_juego(T, q, Ts, ps):
+    """4.5.0: otras siete columnas, para comprobar el reparto de 352 grupos (el primer juego sirvio para elegirlo).
+    Cinco celdas de P3N que no esten en el primero: la de suelo mas caliente respecto al aire, la de suelo mas frio
+    respecto al aire, la de menos vapor, la de menos presion (la mas alta) y la del percentil 99 de temperatura del
+    suelo. Y dos casos extremos: desierto con el suelo a 335 K y el aire a 315 K (10 % de humedad), y templada (293 K,
+    70 %)."""
+    s = M30.sigma_seminiveles(T.shape[0])
+    q = np.maximum(q, 0.0)
+    agua = (q * np.diff(s)[:, None, None]).sum(axis=0) * ps
+    aire = T[-1] * (1.0 / (0.5 * (1.0 + s[-2]))) ** M30.KAPPA
+    usadas = {int(x) for x in (agua.argmax(), np.abs(agua - np.median(agua)).argmin(), Ts.argmax(), Ts.argmin())}
+    reglas = {"p3n_salto": -(Ts - aire), "p3n_inversion": Ts - aire, "p3n_seca": agua, "p3n_alta": ps,
+              "p3n_p99": np.abs(Ts - np.percentile(Ts, 99))}                 # la de menor valor de cada regla
+    out = {}
+    for nombre, x in reglas.items():
+        c = next(int(i) for i in np.argsort(x, axis=None, kind="stable") if int(i) not in usadas)
+        usadas.add(c)
+        i, j = np.unravel_index(c, Ts.shape)
+        out[nombre] = columna_de_capas(s * ps[i, j] / 100.0, T[:, i, j], q[:, i, j] / (q[:, i, j] + AG.EPSILON), Ts[i, j], aire[i, j])
+    ph = M30.sigma_seminiveles(T.shape[0]) * 1000.0
+    pm = 0.5 * (ph[1:] + ph[:-1])
+    for nombre, Ta, suelo, hr in (("desierto_caliente", 315.0, 335.0, 0.10), ("templada", 293.0, 293.0, 0.70)):
+        t = np.maximum(Ta + 6.5 * 7.0 * np.log(pm / 1000.0), 217.0)
+        es = 6.112 * np.exp(17.67 * (t - 273.15) / (t - 29.65))
+        out[nombre] = columna_de_capas(ph, t, np.where(pm > 100.0, np.maximum(hr * es / pm, 3e-6), 3e-6), suelo, Ta)
+    return out
+
+
 def guardar(ruta, columnas):
     d = {"nombres": np.array(list(columnas))}
     for nc, col in columnas.items():
@@ -100,11 +128,15 @@ def main():
     ap.add_argument("--estado", default=os.path.join("outputs", "clima_dinamico", "p3n_3.21.0", "estado_i16.pkl"),
                     help="punto de control propio de clima_dinamico.py (pickle: solo archivos hechos por M3N)")
     ap.add_argument("--salida", default=os.path.join("outputs", "metodo_k_comprobacion", "columnas.npz"))
+    ap.add_argument("--segundo-juego", action="store_true", help="las siete de la 4.5.0, distintas de las primeras")
     a = ap.parse_args()
     with open(a.estado, "rb") as f:
         d = pickle.load(f)
-    cols = celdas_p3n(d["T_cl"], d["AGUA_EST"]["q"], d["AGUA_EST"]["T_sup"], d["DIN"]["act"][0])
-    cols.update(extremas(d["T_cl"].shape[0]))
+    if a.segundo_juego:
+        cols = segundo_juego(d["T_cl"], d["AGUA_EST"]["q"], d["AGUA_EST"]["T_sup"], d["DIN"]["act"][0])
+    else:
+        cols = celdas_p3n(d["T_cl"], d["AGUA_EST"]["q"], d["AGUA_EST"]["T_sup"], d["DIN"]["act"][0])
+        cols.update(extremas(d["T_cl"].shape[0]))
     os.makedirs(os.path.dirname(a.salida) or ".", exist_ok=True)
     guardar(a.salida, cols)
     print(f"{'':16s}{'ps hPa':>8s}{'suelo K':>9s}{'aire K':>8s}{'arriba K':>9s}{'vapor kg/m2':>12s}{'vapor abajo %':>14s}{'arriba ppm':>11s}")

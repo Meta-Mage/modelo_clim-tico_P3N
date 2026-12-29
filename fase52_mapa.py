@@ -28,6 +28,30 @@ import fase52_k as K
 import fase52_referencia as R
 
 
+# 4.5.0 (aprobado por Carlos el 29/12/2026; medido con herramientas/medir_grupos.py, DISENO_FASE_5.2.md §7): el reparto en
+# grupos de cada banda del infrarrojo; las que no estan, K16. K16, K32: por profundidad (la clave de clave_mapa), con los
+# pesos de fase52_k.nodos_g y, en K32, cada grupo partido en dos. G16, G32: 8 o 16 por profundidad, y cada uno en dos
+# segun el gas que mas absorbe hasta esa profundidad sea o no el principal de la banda (el que lo es en mas anchura).
+# Separar por gas es la idea de ecCKD (Hogan y Matricardi 2022, §2.7 ✅). 352 grupos en las 16 bandas (antes, 256).
+REPARTO_IR = {(500, 630): "G32", (700, 820): "K32", (980, 1080): "G32", (1080, 1180): "G32", (1180, 1390): "K32",
+              (1800, 2080): "K32", (2390, 2600): "G16"}
+
+
+def repartir(clave, dnu, reparto="K16", gas=None, n_gases=1):
+    """(grupo de cada numero de onda, cuantos grupos). gas: el indice del que mas absorbe en cada uno (solo G16 y G32)."""
+    _, pesos = K.nodos_g()
+    n = int(reparto[1:])
+    if reparto == "K16":
+        return F.agrupar_mapa(clave, dnu, pesos), n
+    if reparto not in ("K32", "G16", "G32"):
+        raise ValueError(f"reparto desconocido: {reparto}")
+    prof = F.agrupar_mapa(clave, dnu, np.repeat(pesos / 2, 2))               # 32 partes
+    if reparto == "K32":
+        return prof, n
+    principal = int(np.bincount(gas, weights=dnu, minlength=n_gases).argmax())
+    return (prof // (64 // n)) * 2 + (gas != principal), n
+
+
 def _lineas_cerca(par, a, b):
     """Las lineas de un gas con centro a menos de 25 cm^-1 del tramo [a, b] (las demas no llegan: corte T13)."""
     lineas, iso = par
@@ -37,7 +61,8 @@ def _lineas_cerca(par, a, b):
     return {k: v[m] for k, v in lineas.items()}, iso
 
 
-def mapa_banda(datos, banda, mtckd, n_capas=30, umbral_tau=1.0, k_extra=None, trozo=None):
+def mapa_banda(datos, banda, mtckd, n_capas=30, umbral_tau=1.0, k_extra=None, trozo=None,
+               reparto="K16"):
     """El mapa de la banda con la columna de referencia: dict con nu, dnu (la rejilla comun, T12 con las anchuras de la
     capa de arriba de todos los gases), grupo de cada nu, pesos de cada grupo (fraccion de la banda), y la presion y la
     cantidad de cada gas de cada capa de la columna (para el promedio).
@@ -46,10 +71,14 @@ def mapa_banda(datos, banda, mtckd, n_capas=30, umbral_tau=1.0, k_extra=None, tr
     k_extra: {gas: funcion (nu, T, p_hPa) -> k por molecula del gas} que se suma (el ozono en el ultravioleta y el
     visible; "CIA", por molecula de aire). trozo: si se da, la rejilla se recorre en tramos de ese numero de puntos (la
     clave de cada numero de onda solo depende de el; el reparto en grupos se hace al final con toda la banda): para
-    las bandas anchas de la luz, que no caben enteras en memoria."""
+    las bandas anchas de la luz, que no caben enteras en memoria. reparto: el de 'repartir'; los G necesitan trozo."""
     col = R.columna(n_capas, Ts=R.COLUMNAS["ref"])
     nu, dnu = R.rejilla_comun(datos, banda, col)
     k_extra = k_extra or {}
+
+    por_gas = reparto[0] == "G"
+    if por_gas and (trozo is None or k_extra):
+        raise ValueError("los repartos por gas se hacen por trozos y solo con lineas y continuo")
 
     def tau_de(nu_t, datos_t):
         tau = np.zeros((n_capas, len(nu_t)))           # la suma de los gases, gas a gas (asi cabe en memoria)
@@ -61,6 +90,7 @@ def mapa_banda(datos, banda, mtckd, n_capas=30, umbral_tau=1.0, k_extra=None, tr
                 tau[c] += np.maximum(fn(nu_t, col["Tm"][c], col["pm"][c]), 0.0) * u[c]
         return tau
 
+    gas_max = np.zeros(len(nu), dtype=np.int64) if por_gas else None
     if trozo is None:
         tau = tau_de(nu, datos)
         clave = F.clave_mapa(np.vstack([np.zeros(len(nu)), np.cumsum(tau, axis=0)]) / umbral_tau)
@@ -69,13 +99,23 @@ def mapa_banda(datos, banda, mtckd, n_capas=30, umbral_tau=1.0, k_extra=None, tr
         for i0 in range(0, len(nu), trozo):
             sl = slice(i0, min(i0 + trozo, len(nu)))
             a, b = nu[sl][0] - dnu[sl][0], nu[sl][-1] + dnu[sl][-1]
-            tau = tau_de(nu[sl], {g: _lineas_cerca(par, a, b) for g, par in datos.items()})
+            cerca = {g: _lineas_cerca(par, a, b) for g, par in datos.items()}
+            if por_gas:
+                acum = np.zeros((len(datos), n_capas + 1, len(nu[sl])))
+                for ig, (g, par) in enumerate(cerca.items()):
+                    np.cumsum(tau_de(nu[sl], {g: par}), axis=0, out=acum[ig, 1:])
+                total = acum.sum(axis=0) / umbral_tau
+                llega = total >= 1.0
+                nivel = np.where(llega.any(axis=0), llega.argmax(axis=0), n_capas)      # donde se mide la profundidad
+                gas_max[sl] = acum[:, nivel, np.arange(total.shape[1])].argmax(axis=0)
+                clave[sl] = F.clave_mapa(total)
+                continue
+            tau = tau_de(nu[sl], cerca)
             clave[sl] = F.clave_mapa(np.vstack([np.zeros(tau.shape[1]), np.cumsum(tau, axis=0)]) / umbral_tau)
     if not np.all(np.isfinite(clave)):            # un NaN se iria a un grupo cualquiera sin avisar
         raise ValueError(f"mapa de la banda {banda}: espesores no finitos")
-    _, pesos = K.nodos_g()
-    grupo = F.agrupar_mapa(clave, dnu, pesos)
-    pesos_mapa = np.bincount(grupo, weights=dnu, minlength=len(pesos)) / dnu.sum()
+    grupo, n_g = repartir(clave, dnu, reparto, gas_max, len(datos))
+    pesos_mapa = np.bincount(grupo, weights=dnu, minlength=n_g) / dnu.sum()
     u_ref = {gas: col["vmr"][gas] * col["n_aire"] for gas in list(R.GASES) + ["O2"]}
     u_ref["aire"] = col["n_aire"]
     return {"banda": banda, "nu": nu, "dnu": dnu, "grupo": grupo.astype(np.int16), "pesos": pesos_mapa,

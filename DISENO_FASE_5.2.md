@@ -606,6 +606,65 @@ El criterio **SE CUMPLE** en estas tres columnas (W/m² y K/día, error completo
 - **Más grupos por profundidad no bastan:** ni con 64 en todas las bandas se llega a 1,5. Lo que más ayuda es separar por el gas que domina, sobre todo en la banda del ozono (980–1080).
 - **Aprobado por Carlos el 29/12/2026.** Todavía no se ha cambiado nada: en la versión siguiente se rehacen las tablas de esas siete bandas y se comprueban con columnas nuevas y el criterio de siempre (2 W/m² y 0,15 K/día).
 
+**El reparto de 352 grupos, programado (4.5.0): `fase52_mapa.REPARTO_IR` y `repartir`.** Las tablas nuevas van en `~/Documentos/B3N/datos/tablas_k_4.5.0`; las nueve bandas que no cambian se copian de las anteriores, que se conservan.
+
+**Comprobación, fijada el 29/12/2026 ANTES de calcular las tablas nuevas:** completo (tablas y dos ángulos) frente a línea a línea con 4 ángulos; menos de 2 W/m² en todos los niveles y menos de 0,15 K/día hasta 4 hPa.
+- **Lo que decide:** siete columnas que no se han usado para elegir (`columnas_comprobacion.py --segundo-juego`). Cinco celdas de P3N: la de suelo más caliente respecto al aire, la de suelo más frío respecto al aire, la de menos vapor, la más alta y la del percentil 99 de temperatura del suelo. Dos casos extremos: desierto con el suelo a 335 K y el aire a 315 K, y templada a 293 K.
+- **Además tienen que cumplir las diez de antes**, incluida p3n_caliente, la que falló.
+- **Si alguna no cumple, se le dice a Carlos sin retocar nada.**
+
+**RESULTADO, MEDIDO el 29/12/2026 en el PC de Carlos: SE CUMPLE en las siete columnas nuevas y en las diez de antes** (W/m² y K/día; `validar_tablas_ir.py`):
+
+| Columna nueva | Peor nivel | Calentamiento rms |
+|---|---|---|
+| p3n_salto | 1,445 | 0,088 |
+| p3n_inversion | 1,116 | 0,092 |
+| p3n_seca | 0,888 | 0,033 |
+| p3n_alta | 0,816 | 0,032 |
+| p3n_p99 | 1,411 | 0,088 |
+| desierto_caliente | 1,508 | 0,026 |
+| templada | 0,939 | 0,024 |
+
+- **Las diez de antes:** la peor es p3n_caliente, con 1,679 W/m² y 0,098 K/día (antes no cumplía: 2,58 W/m²).
+- **El error no es al azar:** en las 17 columnas sale algo menos de infrarrojo al espacio que línea a línea (de 0,29 a 1,51 W/m²). Está dentro del criterio; hay que tenerlo en cuenta al recalibrar S3N.
+- **13 de los 352 grupos quedan vacíos** (10 en 980–1080 cm⁻¹ y 3 en 1080–1180): a esas profundidades domina siempre el mismo gas, o nunca. Pesan cero y no se calculan; los usados son 339.
+- **Coste, medido:** el infrarrojo de una columna de 30 capas pasa de 13,1 a 14,1 ms (**+7 %**; mediana de 400 repeticiones alternas, con el PC ocupado).
+
+**Resultado de los repartos de la luz, MEDIDO el 29/12/2026** (`outputs/grupos/informe_luz.txt`; 14 bandas, diez columnas, μ0 = 1, 0,5 y 0,25; método solo, sin el error de las tablas). Objetivo: 1,5 W/m² y 0,08 K/día.
+
+| Reparto | Grupos | Peor flujo (W/m²) | Peor calentamiento (K/día) |
+|---|---|---|---|
+| K16, el de hoy | 224 | 8,29 | 0,210 |
+| K64 en todas | 896 | 4,42 | 0,139 |
+| G32 en todas | 448 | 6,77 | 0,126 |
+| El mejor de la regla | 688–800 | 3,47 | 0,119 |
+| K16 con la corrección de ecCKD §2.9 | 224 | 34,9 | 0,306 |
+
+- **Ningún reparto de los previstos alcanza el objetivo**, con la corrección o sin ella.
+- **La corrección de ecCKD §2.9, tal como está programada aquí** (un factor por capa y grupo sacado de la columna de referencia), **empeora mucho las columnas frías y secas** (polar, 34,9). LECTURA: la columna de referencia es húmeda, y su factor no vale donde casi no hay vapor. No dice nada de ecCKD, que además optimiza sus tablas.
+
+**Diagnóstico añadido DESPUÉS de ver ese resultado** (no estaba en el plan; mismas sumas, `outputs/grupos/diag*.py`):
+- **Qué falta:** separar los grupos por el gas que más absorbe. Con 128 tramos por profundidad sin separar gases quedan 4,22 W/m²; separándolos, 1,16 y 0,050 K/día.
+- **Cortes a medida:** en cada banda y gas dominante, tramos contiguos de profundidad elegidos por programación dinámica para que sea mínima la suma de los peores errores de cada tramo, sin compensar entre tramos. Los grupos se dan donde más error quitan.
+
+| Grupos | Peor flujo (W/m²) | Peor calentamiento (K/día) |
+|---|---|---|
+| 250 | 1,93 | 0,078 |
+| 300 | 1,72 | 0,066 |
+| 350 | 1,60 | 0,061 |
+| **409** | **1,499** | **0,059** |
+| 900 | 1,29 | 0,054 |
+
+- **¿Solo valen para las columnas con las que se eligen?** Eligiendo los cortes con cinco columnas y midiendo en las otras cinco, en tres repartos distintos, con 409 grupos: 1,48–1,51 W/m² en las no usadas, frente a 1,47–1,50 en las usadas.
+- **No es la comprobación definitiva:** esa se hará con las tablas y con el segundo juego de columnas. No se ha cambiado el modelo ni las tablas; decide Carlos.
+
+**Aprobado por Carlos el 29/12/2026: usar el reparto de 409 grupos en la luz**, calcular sus tablas y comprobarlas con las siete columnas nuevas, sin conectar nada al modelo.
+
+**Comprobación de la luz, fijada el 29/12/2026 ANTES de calcular las tablas:** luz directa con las tablas terminadas frente a línea a línea, μ0 = 1, 0,5 y 0,25; menos de **2 W/m²** en todos los niveles y menos de **0,10 K/día** hasta 4 hPa (el criterio de siempre).
+- **Lo que decide:** las siete columnas del segundo juego, que no se han usado para elegir los cortes. Además tienen que cumplir las diez de antes.
+- **Si alguna no cumple, se le dice a Carlos sin retocar nada.**
+- **Los cortes son para el aire de P3N:** si se cambia mucho la composición, hay que volver a comprobarlos.
+
 **Lo que queda pendiente de la 5.2, en orden:**
 - **El infrarrojo por bandas** con las tablas k y el dos flujos que ya tiene M3N (T5).
 - **Los datos:**

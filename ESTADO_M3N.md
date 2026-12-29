@@ -8,7 +8,7 @@ Si algo de aquí contradice a un `DISENO_FASE_*.md` o al código, mandan ellos.
 
 | Repo | Carpeta | Versión | Cómo se comprobó |
 |---|---|---|---|
-| M3N | `~/Documentos/B3N/github/M3N` | **4.4.0** | Pruebas pasadas en el PC con Claude Code (28/12) |
+| M3N | `~/Documentos/B3N/github/M3N` | **4.5.0** | Pruebas pasadas en el PC con Claude Code (29/12) |
 | H3N | `~/Documentos/B3N/github/H3N` | **v0.2.5** | Probada en Firefox con los climas reales (27/12) |
 | C3N | `~/Documentos/B3N/github/C3N` | v0.9.5 ⚠️ | El último dato es del 11/10; no se miró el 27/12 |
 
@@ -83,13 +83,13 @@ Sol; tablas de la luz (T25) y `TablasLuz`; solapamiento de nubes y McICA (T23); 
    (28/12): seis cumplen y la del suelo más caliente (335 K) llega a 2,58 W/m² con un límite de 2; casi todo es del
    mapa de 16 grupos (T9). Sin retocar nada. **Carlos aprobó (28/12) medir cómo mejorar el reparto en grupos**. Medido (29/12,
    `herramientas/medir_grupos.py`): con 352 grupos en lugar de 256 baja a 1,45 W/m². **Aprobado por
-   Carlos (29/12)**; falta rehacer las tablas de siete bandas y comprobarlas con columnas nuevas (`DISENO_FASE_5.2.md` §7).
+   Carlos (29/12)**. ✅ **Hecho (4.5.0): las tablas de 352 grupos CUMPLEN** en siete columnas nuevas (peor, 1,51 W/m²) y en las
+   diez de antes (1,68). Están en `~/Documentos/B3N/datos/tablas_k_4.5.0`; las de `tablas_k` son las viejas.
 3. ✅ Los modelos del Sol, sus huellas, los dos espectros y los tramos solapados de las colisiones (28/12, 4.4.0).
-4. ⚠️ El método de las tablas de la luz (`herramientas/medir_metodo_luz.py`, 29/12) NO cumple: hasta 8,3 W/m² de menos
-   en el suelo (límite, 2). Sus tablas no se han lanzado; hay que decidir cómo mejorarlo. Después, `generar_tablas_k.py --luz --prueba` → completo → `herramientas/medir_luz.py`. Con líneas sintéticas extremas, el
-   mapa fijo de 16 grupos da de menos la luz directa (−0,011 de la luz de la banda en la columna de referencia, −0,025
-   en la tropical): lo que vale es la medida con las líneas de verdad; si es grande, las opciones (más grupos, otro
-   reparto, optimizar como ecCKD) se deciden entonces.
+4. ⚠️ El método de las tablas de la luz con 16 grupos por banda (29/12) NO cumple: hasta 8,3 W/m² de error (límite, 2).
+   Ninguno de los repartos previstos llega al objetivo. **Carlos aprobó (29/12) uno a medida de 409 grupos** (1,499 W/m²,
+   solo el método): sus tablas se están calculando, y se comprobarán con las siete columnas nuevas y las diez de antes
+   (< 2 W/m² y < 0,10 K/día). Si alguna no cumple, se le dice sin retocar nada.
 5. Pendientes de investigación:
    - gotas sobre tierra en aire preindustrial: **sin cerrar**; propuesta provisional ~100 cm⁻³ (Andreae 2009: en zonas
      remotas, el doble de núcleos sobre tierra que sobre el mar), sin aprobar; falta una medida directa (Amazonia en
