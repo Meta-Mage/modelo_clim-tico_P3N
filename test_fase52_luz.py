@@ -188,8 +188,34 @@ def test_preparar_espectro_del_sol(tmp_path):
         _fits(tmp_path / m, _planck_lam(lam_A * 1e-4, T) * 1e20)
     with pytest.raises(SystemExit):              # la rejilla de longitudes de onda SI tiene huella: la sintetica no vale
         PE.calcular(str(tmp_path), PE.T_SOL, sol=True)
-    assert not set(DL.MODELOS_SOL) & set(DL.HUELLAS)          # las del Sol aun no estan apuntadas: no se exigen
+    assert set(DL.MODELOS_SOL) <= set(DL.HUELLAS)             # apuntadas el 28/12/2026: se exigen, como las demas
     r = PE.calcular(str(tmp_path), PE.T_SOL, comprobar=False, sol=True)
     sT4 = F.SIGMA * PE.T_SOL ** 4
     exactas = np.array([F.planck_integral(a, b, PE.T_SOL) for a, b in H.BANDAS_LUZ]) / sT4
     assert np.allclose(r["fraccion_bandas_luz"], exactas, rtol=1e-3, atol=1e-5)
+
+
+def _bloque(a, b, T, k, par="O2-N2", n=1001):
+    nu = np.linspace(a, b, n)
+    return {"par": par, "T": T, "nu": nu, "k": np.full(n, k)}
+
+
+def test_cia_misma_banda_con_otros_limites():
+    """4.4.0: bloques de la misma banda a otras temperaturas y con otros limites no se suman: se interpola en T entre los
+    que cubren cada numero de onda."""
+    bl = [_bloque(7583, 8355, 236.0, 2e-46), _bloque(7670, 8139, 246.0, 1e-46)]
+    k = L.k_cia(bl, np.array([7600.0, 7900.0, 8300.0, 8355.0, 9000.0]), 241.0)
+    assert np.allclose(k, [2e-46, 1.5e-46, 2e-46, 2e-46, 0.0], rtol=1e-12)
+    with pytest.raises(ValueError):
+        L.k_cia(bl + [_bloque(7583, 8355, 236.0, 2e-46)], np.array([7900.0]), 241.0)      # dos a la misma temperatura
+
+
+def test_cia_oxigeno_en_20000():
+    """4.4.0: la serie de Thalman y Volkamer (2013), hasta 20 000 cm^-1; desde ahi, la de Finkenzeller y Volkamer (2022)."""
+    bl = [_bloque(15290, 16664, 233.0, 1e-46, "O2-O2", 1375), _bloque(16645, 29784, 293.0, 2e-46, "O2-O2", 13140),
+          _bloque(20000, 33670, 293.0, 4e-46, "O2-O2", 13671)]
+    k = L.k_cia(bl, np.array([16000.0, 16650.0, 16660.0, 19000.0, 20000.0, 25000.0, 33000.0]), 260.0)
+    assert np.allclose(k, [1e-46, 1e-46, 2e-46, 2e-46, 4e-46, 4e-46, 4e-46], rtol=1e-12)
+    otro = [dict(b, par="N2-N2") for b in bl[1:]]                    # sin el corte: una sola banda, no se suma
+    with pytest.raises(ValueError):
+        L.k_cia(otro, np.array([25000.0]), 260.0)

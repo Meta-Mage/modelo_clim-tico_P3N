@@ -195,3 +195,41 @@ def test_medir_luz_de_punta_a_punta(tablas, datos):
     w = _planck_nu(nu, T_S3N) * dnu
     # el espectro del archivo va en tramos de 1 cm^-1 (escalones): casi lo mismo que Planck continuo
     assert d["transmision"][1] == pytest.approx(float((w * np.exp(-tau / 0.5)).sum() / w.sum()), rel=2e-3)
+
+    # 4.4.0: medir_metodo_luz (capa a capa) da el mismo linea a linea; y sin interpolar, sus grupos se quedan cortos
+    import medir_metodo_luz as ML
+    col30 = R.columna(30)
+    fichero, = ML.medir(str(base / "hitran"), str(base / "datos_luz"), str(base / "tablas"), [BANDA], {"ref": col30}, 2, 30000)
+    with np.load(fichero) as m:
+        assert np.allclose(m["lbl"][:, -1], d["transmision"], rtol=1e-6)
+        assert np.all(m["lbl"][:, 0] == 1.0) and np.all(np.diff(m["lbl"], axis=1) <= 0)
+        assert -0.03 < m["tab"][1, -1] - m["lbl"][1, -1] < 0.0
+        e = ML.errores(m["lbl"], m["tab"], 1000.0, col30)
+        assert e[1]["suelo"] == pytest.approx((m["tab"][1, -1] - m["lbl"][1, -1]) * 500.0) and e[1]["max"] >= abs(e[1]["suelo"])
+
+
+def test_medir_grupos(tablas, datos, tmp_path):
+    """4.4.0: medir_grupos con K16 da lo mismo que medir_metodo_luz; con la correccion de ecCKD §2.9, la luz directa de la
+    columna de referencia con mu0 = 0,5 es la del linea a linea; y con 64 grupos el error es menor que con 16."""
+    import medir_grupos as MG
+    import medir_metodo_luz as ML
+    base, col = tablas.parent.parent, R.columna(30)
+    a = (str(base / "hitran"), str(base / "datos_luz"))
+    (_, _, igual, _, _), = MG.medir(*a, str(tablas / "mapas"), str(tmp_path), True, [BANDA], {"ref": col}, 2, 30000)
+    assert igual > 0.9999
+    os.makedirs(tmp_path / "luz", exist_ok=True)
+    os.symlink(tablas / "mapas", tmp_path / "luz" / "mapas")
+    fichero, = ML.medir(*a, str(tmp_path), [BANDA], {"ref": col}, 2, 30000)
+    d, n_g = dict(np.load(MG._fichero(str(tmp_path), True, BANDA, "ref"))), len(MG.gases(True))
+    e = {}
+    for o in ("K16", "K64"):
+        g = MG.reparto(o, MG.dominante(d, n_g), n_g)
+        lbl, tab = MG.directa(d, g, g.max() + 1, col)
+        e[o] = np.abs(tab - lbl).max()
+        f = MG.correccion(d, g, g.max() + 1, col)
+        lbl, corr = MG.directa(d, g, g.max() + 1, col, f, col["pm"])
+        assert np.allclose(corr[1], lbl[1], atol=1e-9)
+        if o == "K16":
+            with np.load(fichero) as m:
+                assert np.allclose(m["lbl"], lbl, atol=1e-9) and np.allclose(m["tab"], tab, atol=1e-6)
+    assert e["K64"] < e["K16"]

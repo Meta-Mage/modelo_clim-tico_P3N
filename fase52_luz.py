@@ -176,33 +176,72 @@ def leer_cia(ruta):
     return bloques
 
 
+# Donde se corta cada serie que HITRAN da mas alla de su tramo (4.4.0; aprobado por Carlos el 28/12/2026). Segun la tabla 1
+# de CIA_Readme_2024.pdf (hitran.org/cia ✅), las transiciones dobles del O2-O2 son: 15 290-16 664 y 16 644-19 628 cm^-1 de
+# Thalman y Volkamer (2013), y 20 000-33 670 de Finkenzeller y Volkamer (2022); pero el archivo trae la segunda serie hasta
+# ~29 800. {par: [(principio minimo y maximo de los bloques, desde, hasta)]}; 16 655 es el centro del solape de 20 cm^-1
+# entre las dos primeras, donde las dos valen ~0.
+CORTES_CIA = {"O2-O2": [(15200.0, 15400.0, 0.0, 16655.0), (16600.0, 16800.0, 16655.0, 20000.0)]}
+
+
+def bandas_cia(bloques):
+    """Los bloques agrupados por banda (cada una, por temperatura creciente), tras aplicar CORTES_CIA. Dos bloques son la
+    misma banda si se solapan en mas de la mitad del mas corto (la misma absorcion a otra temperatura, con otros limites).
+    Un solape menor es ambiguo: error, para no sumar dos veces."""
+    lista = []
+    for b in bloques:
+        nu, k = b["nu"], b["k"]
+        for p0, p1, desde, hasta in CORTES_CIA.get(b["par"], []):
+            if p0 <= nu[0] <= p1:
+                m = (nu >= desde) & (nu < hasta)
+                nu, k = nu[m], k[m]
+                break
+        lista.append({**b, "nu": nu, "k": k})
+    bandas = []
+    for b in sorted(lista, key=lambda b: (b["nu"][0], b["nu"][-1])):
+        suyas = []
+        for g in bandas:
+            for c in g:
+                comun = min(b["nu"][-1], c["nu"][-1]) - max(b["nu"][0], c["nu"][0])
+                if comun <= 0:
+                    continue
+                if comun <= 0.5 * min(b["nu"][-1] - b["nu"][0], c["nu"][-1] - c["nu"][0]):
+                    raise ValueError(f"bloques CIA solapados: {c['nu'][0]}-{c['nu'][-1]} y {b['nu'][0]}-{b['nu'][-1]} cm^-1")
+                if not any(g is x for x in suyas):
+                    suyas.append(g)
+        if len(suyas) > 1:
+            raise ValueError(f"bloque CIA en dos bandas: {b['nu'][0]}-{b['nu'][-1]} cm^-1")
+        if suyas:
+            suyas[0].append(b)
+        else:
+            bandas.append([b])
+    for g in bandas:
+        g.sort(key=lambda b: b["T"])
+        if any(x["T"] == y["T"] for x, y in zip(g[:-1], g[1:])):
+            raise ValueError(f"dos bloques CIA a la misma temperatura en {g[0]['nu'][0]}-{g[0]['nu'][-1]} cm^-1")
+    return bandas
+
+
 def k_cia(bloques, nu, T):
-    """Coeficiente CIA (cm^5/molecula^2) en nu a la temperatura T: interpolacion lineal en T entre los bloques que
-    la rodean y que cubren nu (los bloques pueden cubrir rangos distintos); 0 donde no hay datos."""
+    """Coeficiente CIA (cm^5/molecula^2) en nu a la temperatura T: en cada banda (bandas_cia), interpolacion lineal en T
+    entre los bloques que la rodean y que cubren nu (fuera de sus temperaturas, el extremo); 0 donde no hay datos."""
     nu = np.asarray(nu, dtype=float)
     out = np.zeros_like(nu)
-    por_rango = {}
-    for b in bloques:
-        por_rango.setdefault((round(b["nu"][0], 3), round(b["nu"][-1], 3)), []).append(b)
-    rangos = sorted(por_rango)
-    for (a0, a1), (b0, b1) in zip(rangos[:-1], rangos[1:]):
-        if b0 < a1:              # dos medidas del mismo tramo: no se suman a ciegas (habra que elegir una)
-            raise ValueError(f"bloques CIA solapados: {a0}-{a1} y {b0}-{b1} cm^-1")
-    for grupo in por_rango.values():
-        grupo = sorted(grupo, key=lambda b: b["T"])
-        Ts = np.array([b["T"] for b in grupo])
-        dentro = (nu >= grupo[0]["nu"][0]) & (nu <= grupo[0]["nu"][-1])
-        if not dentro.any():
-            continue
-        Tc = float(np.clip(T, Ts[0], Ts[-1]))
-        j = int(np.clip(np.searchsorted(Ts, Tc) - 1, 0, max(len(Ts) - 2, 0)))
-        if len(grupo) == 1:
-            v = np.interp(nu[dentro], grupo[0]["nu"], grupo[0]["k"])
-        else:
-            w = (Tc - Ts[j]) / (Ts[j + 1] - Ts[j])
-            v = ((1 - w) * np.interp(nu[dentro], grupo[j]["nu"], grupo[j]["k"])
-                 + w * np.interp(nu[dentro], grupo[j + 1]["nu"], grupo[j + 1]["k"]))
-        out[dentro] += np.maximum(v, 0.0)
+    for banda in bandas_cia(bloques):
+        bordes = sorted({x for b in banda for x in (b["nu"][0], b["nu"][-1])})
+        for e0, e1 in zip(bordes[:-1], bordes[1:]):               # en cada tramo cubren siempre los mismos bloques
+            dentro = (nu >= e0) & ((nu < e1) | ((nu == e1) & (e1 == bordes[-1])))
+            cubren = [b for b in banda if b["nu"][0] <= e0 and b["nu"][-1] >= e1]
+            if not dentro.any() or not cubren:
+                continue
+            Ts = np.array([b["T"] for b in cubren])
+            Tc = float(np.clip(T, Ts[0], Ts[-1]))
+            j = int(np.clip(np.searchsorted(Ts, Tc) - 1, 0, max(len(Ts) - 2, 0)))
+            v = np.interp(nu[dentro], cubren[j]["nu"], cubren[j]["k"])
+            if len(cubren) > 1:
+                w = (Tc - Ts[j]) / (Ts[j + 1] - Ts[j])
+                v = (1 - w) * v + w * np.interp(nu[dentro], cubren[j + 1]["nu"], cubren[j + 1]["k"])
+            out[dentro] += np.maximum(v, 0.0)
     return out
 
 

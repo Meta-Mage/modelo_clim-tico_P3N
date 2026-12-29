@@ -441,7 +441,7 @@ Los errores están en fracción de la luz de la banda. La causa: los dos grupos 
 3. optimizar los k frente a flujos de referencia, como hace ecCKD. Es lo más caro.
 
 *Pendiente de la luz:*
-- **Las colisiones (CIA):** ver si los tramos se solapan y, si es así, decidir cuál usar en cada uno.
+- **Las colisiones (CIA):** resuelto en la 4.4.0 (abajo).
 - **Por debajo de 213 nm:** faltan el final de la banda de Hartley del ozono y la absorción del O₂ (continuo de Herzberg, bandas de Schumann–Runge). Hay poca luz ahí (cuánta, lo dirá `preparar_espectro_s3n.py`), pero calienta la alta estratosfera ⚠️.
 - **El espectro del modo Tierra:** el Sol (5772 K) queda fuera de los modelos descargados (5300–5500 K), y `espectro_phoenix` se para en lugar de extrapolar. Para validar en modo Tierra hace falta el espectro del Sol, y es decisión de Carlos:
   - el modelo PHOENIX de 5800 K con metalicidad solar;
@@ -546,6 +546,65 @@ El criterio **SE CUMPLE** en estas tres columnas (W/m² y K/día, error completo
 - Cuatro son celdas del último día de la simulación de P3N (3.21.0): la de más vapor, la de vapor mediano, la del suelo más caliente (335 K) y la del suelo más frío (239 K). Tres son extremas: cálida y muy húmeda (308 K), desierto (310 K, 10 % de humedad) y muy fría con inversión (235 K).
 - **El mismo criterio:** flujos a menos de 2 W/m² en todos los niveles y calentamiento cuadrático medio de menos de 0,15 K/día hasta 4 hPa, en las siete.
 - **Si alguna lo supera, se le dice a Carlos sin retocar nada**, y la radiación no se conecta hasta que decida.
+
+**Resultado, MEDIDO en el PC de Carlos el 28/12/2026: el criterio NO SE CUMPLE. Cumplen seis columnas; falla la del suelo más caliente** (`outputs/metodo_k_comprobacion/validacion.txt`; error completo, con las tablas y dos ángulos, frente a línea a línea con 4 ángulos):
+
+| Columna | Al espacio (W/m²) | Al suelo (W/m²) | Peor nivel (W/m²) | Calentamiento (K/día) |
+|---|---|---|---|---|
+| p3n_humeda | −1,25 | +0,92 | 1,41 | 0,122 |
+| p3n_mediana | −0,59 | +1,06 | 1,24 | 0,106 |
+| **p3n_caliente** | −2,20 | +2,02 | **2,58** | 0,132 |
+| p3n_fria | −0,35 | +0,91 | 0,92 | 0,039 |
+| calida_humeda | −0,80 | +1,11 | 1,11 | 0,023 |
+| desierto | −0,88 | +1,89 | 1,89 | 0,037 |
+| fria_inversion | −0,48 | +1,80 | 1,80 | 0,014 |
+
+- **De dónde viene (medido):** el método solo, sin tablas, ya da 2,26 en esa columna: el fallo está sobre todo en el mapa fijo de 16 grupos (T9). La banda con más error es la del ozono, 980–1080 cm⁻¹ (1,13 W/m²). Tres ángulos en vez de dos lo dejan en 2,39: tampoco cumple.
+- **Con Jacobi-1 da 2,01**, por compensación con el error del mapa. No es motivo para elegirlo.
+- **El signo es el mismo en las siete:** sale de menos al espacio y llega de más al suelo.
+- **Qué representa:** el suelo a 335 K, 22 K más que el aire. En ese instante de la simulación 3.21.0, el suelo pasa de 330 K en ~1 % de la superficie, de 320 K en ~4 % y de 310 K en ~9 %. LECTURA: el error crece con el suelo caliente; no se ha medido desde qué temperatura se pasa de 2 W/m².
+- **No se ha retocado nada.** Decisión de Carlos (28/12/2026): medir cómo mejorar el reparto en grupos del infrarrojo, sin cambiar todavía ni el modelo ni las tablas; está de acuerdo con mejorarlo. La radiación sigue sin conectar.
+
+**Las colisiones: los tramos solapados (4.4.0, aprobado por Carlos el 28/12/2026).** `fase52_luz.bandas_cia` y `k_cia`:
+- **La misma banda a distintas temperaturas, con límites algo distintos** (O₂-O₂ y O₂-N₂ en 1,27 µm; O₂-N₂ en 6,4 µm; la fundamental del N₂): se tratan como una sola banda y se interpola en temperatura entre los bloques que cubren cada número de onda. No se suman.
+- **O₂-O₂ desde 20 000 cm⁻¹:** el archivo trae dos medidas. Se usa la de Finkenzeller y Volkamer (2022, *J. Quant. Spectrosc. Radiat. Transf.* 279, 108063) desde 20 000 y la de Thalman y Volkamer (2013, *Phys. Chem. Chem. Phys.* 15, 15371) por debajo.
+  - **Fuente:** es el reparto de la tabla 1 de HITRAN (`CIA_Readme_2024.pdf`, hitran.org/cia, sha256 694bd796… ✅): 16 644–19 628 y 20 000–33 670 cm⁻¹. La serie de 2022 mide además bandas débiles que faltaban (resumen del artículo ✅).
+  - **Cuánto importa:** difieren un 11 % en la integral de 20 000 a 29 740 cm⁻¹ (a 293 K), pero solo ~10⁻⁵ de la luz de S3N.
+- Un solape que no sea claramente de la misma banda sigue dando error, para no sumar dos veces.
+
+**Los espectros (28/12/2026):** S3N (5420 K) y el Sol (5772 K) preparados. Las 14 bandas cubren el 99,95 % de la luz de S3N; por debajo de 213 nm, sin datos del ozono, queda el 0,016 %. Las huellas de los dos modelos del Sol están en `descargar_luz.HUELLAS`.
+
+**Criterio para el método de las tablas de la luz (T25), fijado el 28/12/2026 ANTES de medir** 🔶 (lo propone Claude Code, por analogía con el del infrarrojo): luz directa sin dispersión ni nubes, suma de las 14 bandas, con μ0 = 1, 0,5 y 0,25, frente al línea a línea, en las tres columnas de prueba y en las siete de comprobación (`herramientas/medir_metodo_luz.py`):
+- **Flujo:** error de menos de **2 W/m² en todos los niveles**, el mismo límite del infrarrojo.
+- **Calentamiento:** error cuadrático medio de menos de **0,10 K/día** hasta 4 hPa: el de ecCKD con 16 términos en toda la luz (Hogan y Matricardi 2022, *J. Adv. Model. Earth Syst.* 14, e2022MS003033, §3 ✅; M3N usa 16 en cada banda).
+- Si no se cumple, no se lanza el cálculo de las tablas de la luz: se le dice a Carlos, con las opciones, y no se ajusta ningún parámetro.
+
+**Resultado de la luz, MEDIDO en el PC de Carlos el 29/12/2026: el criterio NO SE CUMPLE** (`outputs/metodo_luz/informe.txt`). No se han lanzado las tablas de la luz ni se ha retocado nada.
+- **Luz directa al suelo:** siempre sale de menos. Con el sol en el cenit, entre −2,7 y −8,3 W/m² (la peor, p3n_humeda, de 1043); con μ0 = 0,5, entre −1,7 y −4,6; con μ0 = 0,25, entre −1,2 y −2,7.
+- **Calentamiento:** hasta 0,21 K/día (límite, 0,10).
+- **Está repartido:** ninguna banda pasa de −1,9 W/m². Las que más pesan son 5150–7700 y 12 850–16 000 cm⁻¹.
+- **Causa probable (LECTURA):** la que describe ecCKD (Hogan y Matricardi 2022, §2.9 ✅). El k de cada grupo se promedia capa a capa con la luz de fuera; pero las capas de arriba ya han quitado la parte más absorbible, y abajo el k efectivo es menor. ecCKD lo corrige con un factor por presión y grupo, sacado de una columna mediana con μ0 = 0,5, y después optimiza las tablas con columnas de entrenamiento.
+
+**Cómo mejorar el reparto en grupos: plan y regla, fijados el 29/12/2026 ANTES de medir** 🔶 (Carlos aprobó el 28/12 medirlo en el infrarrojo, sin cambiar el modelo ni las tablas). `herramientas/medir_grupos.py` hace una sola pasada línea a línea con celdas muy finas (cada grupo de hoy en 8 partes por profundidad, y por el gas que más absorbe); con sus sumas se evalúa después cualquier reparto.
+- **Repartos por banda:** K16 (el de hoy), K32 y K64 (cada grupo en 2 o 4 por profundidad); G16 y G32 (8 o 16 por profundidad, por 2 según domine o no el gas principal de la banda; la idea de especializar grupos en un gas es de ecCKD, §2.7 ✅).
+- **Para decidir se usan las diez columnas ya medidas**, que por eso no valdrán para comprobar: hará falta otro juego nuevo.
+- **Objetivo del infrarrojo, con margen para el error de las tablas** (que sumó hasta ~0,3 W/m² y ~0,01 K/día): con dos ángulos y frente a 4, menos de **1,5 W/m²** en todos los niveles y **0,12 K/día**.
+- **Regla:** desde K16 en todas las bandas se cambia cada vez la banda y el reparto que más reducen, por grupo añadido, el peor error **sumado sin compensar entre bandas**; se para al cumplir el objetivo. Así no se elige un reparto porque sus errores se cancelen.
+- **En la luz, solo como diagnóstico:** los mismos repartos, con y sin la corrección de ecCKD §2.9 calculada en la columna de referencia de P3N. Objetivo: 1,5 W/m² y 0,08 K/día. Qué hacer con la luz lo decide Carlos.
+
+**Resultado del infrarrojo, MEDIDO el 29/12/2026** (`outputs/grupos/informe_ir.txt`; método solo, sin el error de las tablas; dos ángulos frente a 4; las diez columnas). Control: con K16 sale lo mismo que en `medir_metodo_k.py`, con menos de 10⁻⁵ W/m² de diferencia en las bandas comprobadas (0, 1, 2, 6, 10 y 15).
+
+| Reparto | Grupos | Peor flujo (W/m²) | Peor calentamiento (K/día) |
+|---|---|---|---|
+| K16, el de hoy | 256 | 2,28 | 0,123 |
+| K32 en todas | 512 | 1,70 | 0,117 |
+| K64 en todas | 1024 | 1,52 | 0,115 |
+| G32 en todas | 512 | 1,60 | 0,084 |
+| **El de la regla** | **352** | **1,45** | **0,094** |
+
+- **El de la regla:** G32 en 500–630, 980–1080 y 1080–1180 cm⁻¹; K32 en 700–820, 1180–1390 y 1800–2080; G16 en 2390–2600; las otras nueve, como hoy. **Alcanza el objetivo.**
+- **Más grupos por profundidad no bastan:** ni con 64 en todas las bandas se llega a 1,5. Lo que más ayuda es separar por el gas que domina, sobre todo en la banda del ozono (980–1080).
+- **Aprobado por Carlos el 29/12/2026.** Todavía no se ha cambiado nada: en la versión siguiente se rehacen las tablas de esas siete bandas y se comprueban con columnas nuevas y el criterio de siempre (2 W/m² y 0,15 K/día).
 
 **Lo que queda pendiente de la 5.2, en orden:**
 - **El infrarrojo por bandas** con las tablas k y el dos flujos que ya tiene M3N (T5).

@@ -261,7 +261,7 @@ def main():
     ap = argparse.ArgumentParser(description="Tablas k del infrarrojo (o de la luz, --luz) de M3N (Fase 5.2)")
     ap.add_argument("--hitran", default=os.path.expanduser("~/Documentos/B3N/datos/hitran"))
     ap.add_argument("--salida", default=os.path.expanduser("~/Documentos/B3N/datos/tablas_k"))
-    ap.add_argument("--gases", nargs="+", default=None, help="por defecto, sin O2 en el infrarrojo y con O2 en la luz")
+    ap.add_argument("--gases", nargs="+", default=None, help="por defecto, sin O2 en el infrarrojo; en la luz, con O2 y las colisiones (CIA, 4.4.0)")
     ap.add_argument("--bandas", type=int, nargs="+", default=None)
     ap.add_argument("--luz", action="store_true", help="las 14 bandas de la luz (en la subcarpeta luz/)")
     ap.add_argument("--datos-luz", default=os.path.expanduser("~/Documentos/B3N/datos/luz"),
@@ -272,7 +272,7 @@ def main():
     luz = a.luz
     todas = _bandas(luz)
     if a.gases is None:
-        a.gases = list(GASES_LUZ) if luz else [g for g in GASES if g != "O2"]
+        a.gases = list(GASES_LUZ) + ["CIA"] if luz else [g for g in GASES if g != "O2"]
     if a.bandas is None:
         a.bandas = list(range(len(todas)))
     luz_dir = a.datos_luz if luz else None

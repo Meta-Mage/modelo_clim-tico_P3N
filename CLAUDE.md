@@ -70,7 +70,7 @@ Carlos, 27/12/2026: el trabajo tiene que ser «absolutamente riguroso y preciso�
 ## Entorno
 
 - Activar el venv antes de nada: `source venv/bin/activate` (sin él, `python` no existe en este PC; hay que usar el
-  del venv, que tiene numba). Pruebas: `python -m pytest -q` (~4 min; 353 pasan y 3 se saltan en este PC).
+  del venv, que tiene numba). Pruebas: `python -m pytest -q` (~4 min; 356 pasan y 3 se saltan en este PC).
 - Carpetas vecinas: `~/Documentos/B3N/github/C3N` (mapas) y `~/Documentos/B3N/github/H3N` (aplicación). H3N lee los
   archivos de M3N y C3N desde sus carpetas: no las muevas.
 - Datos fuera del repo: `~/Documentos/B3N/datos/{hitran,luz,tablas_k}`. Mapa y clima activos en

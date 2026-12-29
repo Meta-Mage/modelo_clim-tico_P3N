@@ -7,6 +7,27 @@ En cada entrada:
 - **Clima exportado** dice si cambia el clima que M3N exporta por defecto para H3N.
 - **Pruebas** es el número de pruebas automáticas que pasan; "no consta" si no está documentado.
 
+## [4.4.0] — 2026-12-29
+
+- Fase: 5.2 (radiación por bandas y nubes).
+- Clima exportado: no cambia (todo lo de la 5.2 sigue sin conectar).
+- Pruebas: 359 (3 nuevas).
+- MENOR (NOMENCLATURA §3): capacidad nueva, sin conectar.
+
+### Añadido
+- `fase52_luz.bandas_cia`: une los tramos solapados de las colisiones de HITRAN (aprobado por Carlos el 28/12/2026). `k_cia` interpola en temperatura dentro de cada banda; en el O₂-O₂, desde 20 000 cm⁻¹, la serie de Finkenzeller y Volkamer (2022), como en la tabla de HITRAN.
+- `herramientas/medir_metodo_luz.py`: el error del método de las tablas de la luz (T25) antes de calcularlas, con su criterio fijado antes de medir (`DISENO_FASE_5.2.md` §7).
+- `herramientas/medir_grupos.py`: evalúa repartos en grupos a partir de una sola pasada línea a línea (`DISENO_FASE_5.2.md` §7).
+- Las huellas de los dos modelos del Sol en `descargar_luz.py`.
+
+### Cambiado
+- `generar_tablas_k.py --luz` incluye las colisiones por defecto.
+
+### Medido (sin cambiar nada del modelo ni de las tablas)
+- **Infrarrojo, siete columnas nuevas:** el criterio NO SE CUMPLE. Seis cumplen; la del suelo más caliente (335 K) llega a 2,58 W/m² con un límite de 2. La radiación sigue sin conectar.
+- **Luz:** el método de 16 grupos NO cumple su criterio (hasta 8,3 W/m² de menos en el suelo). No se han calculado sus tablas.
+- **Repartos en grupos del infrarrojo:** con 352 grupos en lugar de 256 el error del método baja de 2,28 a 1,45 W/m². Aprobado por Carlos (29/12/2026); se hará en la versión siguiente.
+
 ## [4.3.0] — 2026-12-28
 
 - Fase: 5.2 (radiación por bandas y nubes).
