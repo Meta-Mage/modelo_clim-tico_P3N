@@ -23,9 +23,9 @@ def _tablas(n_g=3):
     return T
 
 
-def _flujos(T, col, nube):
+def _flujos(T, col, nube, retro=None):
     return np.array(T.flujos(col["pm"], col["Tm"], col["Th"], col["Ts"], {"CO2": col["vmr"]["CO2"] * col["n_aire"]},
-                             col["vmr"]["H2O"], tau_nube=nube))
+                             col["vmr"]["H2O"], tau_nube=nube, retro_nube=retro))
 
 
 def test_nube_en_las_tablas_del_infrarrojo():
@@ -43,6 +43,10 @@ def test_nube_en_las_tablas_del_infrarrojo():
     nube[:, 24] = 0.3
     U, D = _flujos(T, col, nube)
     assert U[0] < base[0, 0] and D[-1] > base[1, -1]
+    # con dispersion (4.9.0): sin retroceso, lo mismo; con el, sale menos calor y llega mas al suelo
+    assert np.allclose(_flujos(T, col, nube, 0 * nube), (U, D), rtol=1e-12)
+    U2, D2 = _flujos(T, col, nube, 0.2 * nube)
+    assert U2[0] < U[0] and D2[-1] > D[-1]
 
 
 def test_flujos_tablas_igual_que_el_modelo():

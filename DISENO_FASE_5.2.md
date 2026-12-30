@@ -776,6 +776,28 @@ El criterio **SE CUMPLE** en estas tres columnas (W/m² y K/día, error completo
 - **En las tablas:** `TablasInfrarrojo.flujos(tau_nube=...)`, el espesor β(1 − ω) de cada banda y capa. Sin él, el resultado es idéntico bit a bit.
 - **Lo que no se ha medido:** la dispersión del infrarrojo en las gotas (aquí la nube solo absorbe y emite, también en la referencia), el hielo y las nubes de cobertura parcial.
 
+**La dispersión del infrarrojo en las gotas: regla, fijada el 30/12/2026 ANTES de medir** 🔶 (la propone Claude Code). `herramientas/medir_dispersion_ir.py`.
+- **Referencia:** con los espesores de las tablas, un cálculo propio con 8 ángulos por hemisferio, la función de fase de Henyey y Greenstein (con el recorte delta-M) y la dispersión iterada hasta converger. El **efecto** es ese cálculo menos el mismo con la nube que solo absorbe.
+- **Error total** de cada forma de tratarla = lo que da el modelo (dos ángulos) − (línea a línea con nube que solo absorbe, ya guardado + efecto). Mismos casos que arriba y mismo criterio: 2 W/m² y 0,15 K/día.
+- **Se prueban, por este orden:** (0) no tratarla; (1) el espesor corregido de Chou et al. 1999 (*J. Climate* 12, 159 ✅, ecs. 11 y 13): β(1 − ωf), con f = 1 − b y b = 1 − (0,5 + 0,3738 g + 0,0076 g² + 0,1186 g³); (2) un dos flujos con dispersión. Se propone la primera que cumpla en la exploración y se comprueba en la validación. No se ajusta nada.
+
+**RESULTADO (4.9.0, 30/12/2026, MEDIDO en el PC de Carlos): la dispersión importa y hay que tratarla. (0) y (1) NO CUMPLEN; (2), el dos flujos con dispersión, SE CUMPLE**, también en la validación. Peor error de flujo de las tres columnas (W/m²; límite, 2):
+
+| Caso | Efecto de la dispersión: al espacio / al suelo | (0) Sin tratarla | (1) Chou 1999 | (2) Dos flujos con dispersión |
+|---|---|---|---|---|
+| Baja, 20 g/m² | −1,8 a −2,6 / +2,2 a +2,6 | 3,62 | 2,95 | **1,40** |
+| Baja, 100 g/m² | −1,6 a −2,2 / +0,3 a +0,5 | 3,17 | 3,04 | **1,50** |
+| Media, 10 g/m² | −4,6 a −4,9 / +1,6 a +2,7 | 6,33 | 3,19 | **0,96** |
+| Media, 30 g/m² | −3,9 a −4,3 / +1,4 a +1,9 | 5,51 | 3,75 | **1,31** |
+| *Validación: 5 µm, 10 g/m²* | *−4,4 a −5,1 / +3,1 a +3,9* | *6,15* | *4,19* | ***1,61*** |
+| *Validación: 20 µm, 40 g/m²* | *−1,7 a −2,1 / +0,9 a +1,3* | *2,79* | *2,05* | ***0,84*** |
+| *Validación: dos nubes* | *−4,7 a −5,1 / +1,9 a +2,3* | *6,25* | *3,62* | ***1,31*** |
+
+- El calentamiento cumple con las tres (peor de (2), 0,033 K/día).
+- **Qué es (2)** (`fase52_infrarrojo.dos_flujos_dispersion`): los dos ángulos de T19, cada uno resuelto por separado, con absorción β(1 − ω) y retroceso βω(1 − g)/2 (dos flujos hemisférico, Toon et al. 1989 ⚠️). Sin nubes da lo mismo que `dos_flujos`. En las tablas: `TablasInfrarrojo.flujos(tau_nube=..., retro_nube=...)`. Cuesta 0,4 ms más por columna.
+- **El sesgo:** deja salir al espacio entre 0,5 y 1,6 W/m² de menos con nubes, del mismo lado que sin ellas (0,5–0,7).
+- **La referencia**, comprobada: sin dispersión da lo de `dos_flujos`; a temperatura uniforme, el cuerpo negro; y el albedo de una nube infinita, el de la función H de Chandrasekhar. Con 12 ángulos y más partes cambia ≤ 0,02 W/m². Limitación: usa Henyey-Greenstein, no la función de fase de Mie completa, y los grupos de las tablas.
+
 **Gotas sobre tierra: la medida directa que faltaba (leída el 30/12/2026).** Cecchini et al. 2016 (*Atmos. Chem. Phys.* 16, 7029, tabla 2 ✅, PDF original): avión G-1 en la Amazonia en la estación húmeda (febrero–marzo de 2014), nubes de agua fuera de la contaminación de Manaos.
 
 | Altura en la nube (0 % = base, 100 % = 0 °C) | Limpias (gotas/cm³) | Dentro de la contaminación |
@@ -785,7 +807,8 @@ El criterio **SE CUMPLE** en estas tres columnas (W/m² y K/día, error completo
 | 50–100 % | 7,64 ± 14,9 (ya llueven) | 191 ± 203 |
 
 - Núcleos de condensación en ese aire limpio: 107 cm⁻³ con el 0,23 % de sobresaturación y 148 cm⁻³ con el 0,5 % (§3 ✅).
-- **LECTURA:** apoya la propuesta 🔶 de **~100 gotas/cm³** sobre tierra (rango razonable, 80–130), frente a ~51 en el mar. Son cúmulos de una sola región y con mucha dispersión. **Sin aprobar: decide Carlos.**
+- **LECTURA:** apoya la propuesta 🔶 de **~100 gotas/cm³** sobre tierra (rango razonable, 80–130), frente a ~51 en el mar. Son cúmulos de una sola región y con mucha dispersión.
+- ✅ **APROBADO por Carlos el 30/12/2026: 100 gotas/cm³ sobre tierra en P3N** («Si crees que es lo más riguroso y razonable, sí»). Con prueba de sensibilidad a 80 y 130 cuando las nubes estén en el modelo: el radio efectivo cambia +7,7 % y −8,4 %. El modo Tierra sigue con las del IFS (~313). En el código, `fase52_optica_nubes.GOTAS_TIERRA_P3N`; la k de Martin, la de tierra (0,69), que es de aire continental de hoy ⚠️.
 
 **Lo que queda pendiente de la 5.2, en orden:**
 - **El infrarrojo por bandas** con las tablas k y el dos flujos que ya tiene M3N (T5).

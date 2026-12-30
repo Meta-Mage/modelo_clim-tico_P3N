@@ -173,6 +173,11 @@ def test_radio_efectivo_de_martin_con_las_constantes_del_ifs():
     assert O.radio_efectivo_um(0.3, False) == pytest.approx(12.25, abs=0.01)
     assert O.radio_efectivo_um(0.3, True) == pytest.approx(6.92, abs=0.01)
     assert O.radio_efectivo_um(0.3, False, rwc_gm3=0.1) > O.radio_efectivo_um(0.3, False)
+    # P3N sobre tierra: 100 gotas/cm^3 en lugar de 313,2 (r_e ~ N^(-1/3)); con 80 y 130, +7,7 % y -8,4 %
+    p3n = O.radio_efectivo_um(0.3, True, n_gotas=O.GOTAS_TIERRA_P3N)
+    assert p3n / O.radio_efectivo_um(0.3, True) == pytest.approx(3.132 ** (1 / 3), rel=1e-9)
+    assert O.radio_efectivo_um(0.3, True, n_gotas=80.0) / p3n == pytest.approx(1.077, abs=1e-3)
+    assert O.radio_efectivo_um(0.3, True, n_gotas=130.0) / p3n == pytest.approx(0.916, abs=1e-3)
     assert O.radio_efectivo_um(1e-6, False) == O.RE_MIN_UM and O.radio_efectivo_um(50.0, False) == O.RE_MAX_UM
 
 

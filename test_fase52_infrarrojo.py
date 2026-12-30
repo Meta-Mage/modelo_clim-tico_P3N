@@ -200,3 +200,31 @@ def test_vapor_interpolado_en_linea_recta(tmp_path, modo):
     v = np.array([1e-6, 4e-4, 8e-3, 2.6e-2, 6e-2, 0.2])
     sale = F.TablasInfrarrojo(str(tmp_path), interpolacion=modo).k("H2O", np.full(6, 300.0), np.full(6, 288.0), v)
     assert np.allclose(sale[0, 0], 1e-24 + 3e-22 * np.minimum(v, 6e-2), rtol=1e-12)
+
+
+def test_dos_flujos_con_dispersion():
+    """dos_flujos_dispersion (4.9.0): sin dispersion, lo de dos_flujos, tambien con un suelo que refleja; con todo a la misma
+    temperatura, un cuerpo negro; la energia cierra cuando nada absorbe; y partir una capa en dos no cambia nada."""
+    rng = np.random.default_rng(5)
+    tau, Bh, Bs = 10 ** rng.uniform(-6, 1.5, (7, 9)), rng.uniform(5, 10, (7, 10)), rng.uniform(9, 11, 7)
+    p = np.full(7, 1 / 7)
+    for em in (1.0, 0.9):
+        a = F.dos_flujos(tau, p, Bh, Bs, em, F.ANGULOS)
+        b = F.dos_flujos_dispersion(tau, np.zeros(9), p, Bh, Bs, em)
+        assert np.allclose(a, b, rtol=1e-12, atol=1e-12)
+    retro = np.zeros(9)
+    retro[[3, 6]] = 2.0, 1e-7
+    # caja isoterma: por arriba no entra nada, asi que se compara lo que baja desde una capa negra puesta encima
+    t = tau.copy()
+    t[:, 0] = 60.0
+    U, D = F.dos_flujos_dispersion(t, retro, p, np.full(10, 7.0), 7.0, 0.9)
+    assert np.allclose(U, 7.0, rtol=1e-9) and np.allclose(D[1:], 7.0, rtol=1e-9)
+    # nada absorbe: el flujo neto es el mismo en todos los niveles
+    U, D = F.dos_flujos_dispersion(np.zeros((1, 9)), retro, [1.0], np.zeros(10), 10.0)
+    assert np.allclose(U - D, U[0], rtol=1e-6) and 0 < U[0] < 10.0
+    # una capa con B lineal, entera y en dos mitades; y la forma de capa fina empalma con la otra
+    una = F.dos_flujos_dispersion([[3.0]], [0.8], [1.0], [4.0, 6.0], 8.0, 0.95)
+    dos = F.dos_flujos_dispersion([[1.5, 1.5]], [0.4, 0.4], [1.0], [4.0, 5.0, 6.0], 8.0, 0.95)
+    assert np.allclose(np.array(una), np.array(dos)[:, [0, 2]], rtol=1e-12)
+    f = [np.array(F.dos_flujos_dispersion([[x]], [x], [1.0], [4.0, 6.0], 8.0)) for x in (1.4e-5, 1.5e-5)]
+    assert np.allclose(f[0], f[1], atol=1e-4)

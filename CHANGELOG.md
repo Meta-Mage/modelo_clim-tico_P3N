@@ -7,6 +7,21 @@ En cada entrada:
 - **Clima exportado** dice si cambia el clima que M3N exporta por defecto para H3N.
 - **Pruebas** es el número de pruebas automáticas que pasan; "no consta" si no está documentado.
 
+## [4.9.0] — 2026-12-30
+
+- Fase: 5.2 (radiación por bandas y nubes).
+- Clima exportado: no cambia (todo lo de la 5.2 sigue sin conectar).
+- Pruebas: 399 (6 nuevas).
+- MENOR (NOMENCLATURA §3): capacidad nueva, sin conectar.
+
+### Añadido
+- `fase52_infrarrojo.dos_flujos_dispersion` y `TablasInfrarrojo.flujos(retro_nube=...)`: las gotas de nube también dispersan el infrarrojo.
+- `herramientas/medir_dispersion_ir.py`: mide cuánto importa esa dispersión y el error de cada forma de tratarla.
+- `fase52_optica_nubes.GOTAS_TIERRA_P3N`: 100 gotas por cm³ sobre tierra en P3N, aprobado por Carlos el 30/12/2026.
+
+### Medido (sin conectar nada)
+- **La dispersión importa:** sin tratarla (como en la 4.8.0) el error llega a 6,3 W/m². Con el dos flujos con dispersión, a 1,61: cumple el criterio de 2 W/m², con tres casos de validación aparte.
+
 ## [4.8.0] — 2026-12-30
 
 - Fase: 5.2 (radiación por bandas y nubes).

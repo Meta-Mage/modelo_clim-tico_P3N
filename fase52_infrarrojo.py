@@ -112,6 +112,60 @@ def dos_flujos(dtau, pesos, Bh, Bs, emisividad=1.0, angulos=((DIFUSIVIDAD, 1.0),
     return (w * U).sum(axis=0), (w * D).sum(axis=0)
 
 
+def dos_flujos_dispersion(dtau, retro, pesos, Bh, Bs, emisividad=1.0, angulos=ANGULOS):
+    """Como dos_flujos, con capas que ademas DISPERSAN (nubes; 4.9.0). dtau: (terminos, n) lo que ABSORBE cada capa (gas mas
+    beta (1 - omega) por el agua); retro: (n,) o (terminos, n), lo que devuelve hacia atras, beta omega (1 - g) / 2 (la
+    fraccion hacia atras del dos flujos hemisferico, Toon et al. 1989 ⚠️). Cada angulo se resuelve por separado:
+        dU/dx = (a + b) U - b D - a B,   -dD/dx = (a + b) D - b U - a B,   x = tau / mu,
+    exacto en cada capa con B lineal en tau, y las capas se suman de abajo arriba. Con retro = 0 da lo de dos_flujos."""
+    dtau = np.atleast_2d(np.asarray(dtau, dtype=float))
+    m, n = dtau.shape
+    retro = np.broadcast_to(np.asarray(retro, dtype=float), (m, n))
+    Bh = np.broadcast_to(np.asarray(Bh, dtype=float), (m, n + 1))
+    Bs = np.broadcast_to(np.asarray(Bs, dtype=float), (m,))
+    B0, B1 = Bh[:, :-1], Bh[:, 1:]
+    D, U, capas = np.zeros((m, n + 1)), np.zeros((m, n + 1)), []
+    nube = np.any(retro > 0, axis=0)
+    baja, sube = 0.0, 0.0
+    for sec, peso in angulos:
+        x, b = sec * np.maximum(dtau, 0.0), sec * retro
+        T, g1 = np.exp(-x), _g1(x)
+        Rf = np.zeros((m, n))
+        Es, Eb = B0 * (1 - T) + (B1 - B0) * g1, B1 * (1 - T) - (B1 - B0) * g1       # lo que emite por arriba y por abajo
+        if nube.any():
+            a_, b_, p, q = x[:, nube], b[:, nube], B0[:, nube], B1[:, nube]
+            k = np.sqrt(a_ * (a_ + 2 * b_))                                        # a, b y k, de la capa entera
+            e = np.exp(-k)
+            sh = np.where(k < 1e-8, 1.0, -np.expm1(-2 * k) / (2 * np.maximum(k, 1e-8)))      # e^-k senh(k) / k
+            den = 0.5 * (1 + e * e) + (a_ + b_) * sh
+            r, t = b_ * sh / den, e / den
+            fina = a_ + 2 * b_ < 1e-4                                              # la emision, sin cancelaciones
+            c = (q - p) / np.where(fina, 1.0, a_ + 2 * b_)                          # B lineal: U = B + c, D = B - c
+            medio = 0.5 * a_ * (p + q)
+            Es[:, nube] = np.where(fina, medio, (p + c) - r * (p - c) - t * (q + c))
+            Eb[:, nube] = np.where(fina, medio, (q - c) - t * (p - c) - r * (q + c))
+            T[:, nube], Rf[:, nube] = t, r
+        # de arriba abajo: lo que refleja (hacia abajo) y emite todo lo de encima de cada nivel
+        A, G = np.zeros((m, n + 1)), np.zeros((m, n + 1))
+        for j in range(n):
+            v = 1.0 / (1.0 - A[:, j] * Rf[:, j])
+            A[:, j + 1] = Rf[:, j] + T[:, j] ** 2 * A[:, j] * v
+            G[:, j + 1] = Eb[:, j] + T[:, j] * (G[:, j] + A[:, j] * Es[:, j]) * v
+        baja, sube = baja + peso * G[:, n], sube + peso * A[:, n]
+        capas.append((peso, T, Rf, Es, A, G))
+    # el suelo emite y refleja igual en todas las direcciones; parte de lo que sube vuelve de las nubes
+    suelo = (emisividad * Bs + (1.0 - emisividad) * baja) / (1.0 - (1.0 - emisividad) * sube)
+    for peso, T, Rf, Es, A, G in capas:
+        u = np.empty((m, n + 1))
+        u[:, n] = suelo
+        for j in range(n - 1, -1, -1):
+            u[:, j] = (T[:, j] * u[:, j + 1] + Rf[:, j] * G[:, j] + Es[:, j]) / (1.0 - Rf[:, j] * A[:, j])
+        U += peso * u
+        D += peso * (A * u + G)
+    w = np.asarray(pesos, dtype=float)[:, None]
+    return (w * U).sum(axis=0), (w * D).sum(axis=0)
+
+
 def calentamiento(U, D):
     """W/m^2 que gana cada capa (como fase30_multicapa.calentamiento_infrarrojo)."""
     return (U[1:] - U[:-1]) + (D[:-1] - D[1:])
@@ -309,11 +363,13 @@ class TablasInfrarrojo:
         T = np.atleast_1d(np.asarray(T, dtype=float))
         return np.array([np.interp(T, self.T_fr, self.fr[ib, j]) for j in range(self.fr.shape[1])])
 
-    def flujos(self, p_hPa, T, Th, Ts, u, vmr_h2o, emisividad=1.0, angulos=ANGULOS, tau_nube=None):
+    def flujos(self, p_hPa, T, Th, Ts, u, vmr_h2o, emisividad=1.0, angulos=ANGULOS, tau_nube=None,
+               retro_nube=None):
         """Flujos de infrarrojo (U, D) en los seminiveles (W/m^2), suma de las bandas de las tablas (T19: dos angulos).
         Th: temperatura en los seminiveles (la de abajo, la del aire en superficie); Ts: la del suelo. tau_nube (4.8.0):
         None o (bandas, capas), lo que absorben las nubes, beta (1 - omega) por su agua (fase52_optica_nubes.TablaGotas; un
-        valor por banda basta, medido: DISENO_FASE_5.2.md §7). Sin dispersion y con la capa cubierta del todo."""
+        valor por banda basta, medido: DISENO_FASE_5.2.md §7). retro_nube (4.9.0): lo mismo con lo que devuelven hacia
+        atras, beta omega (1 - g) / 2; sin ella no hay dispersion (hasta 6,3 W/m^2 de error). Capa cubierta del todo."""
         tau = self.espesores(p_hPa, T, u, vmr_h2o)
         if tau_nube is not None:
             tau = tau + np.asarray(tau_nube, dtype=float)[:, None, :]
@@ -327,7 +383,10 @@ class TablasInfrarrojo:
             w = self.pesos[ib][ok]
             frh = self.fraccion(ib, Th)[ok]
             frs = self.fraccion(ib, [Ts])[ok][:, 0]
-            u_, d_ = dos_flujos(tau[ib][ok], w, frh * Bh[ib][None, :] / w[:, None],
-                                frs * float(np.ravel(Bs[ib])[0]) / w, emisividad, angulos)
+            emision = frh * Bh[ib][None, :] / w[:, None], frs * float(np.ravel(Bs[ib])[0]) / w
+            if retro_nube is None:
+                u_, d_ = dos_flujos(tau[ib][ok], w, *emision, emisividad, angulos)
+            else:
+                u_, d_ = dos_flujos_dispersion(tau[ib][ok], np.asarray(retro_nube)[ib], w, *emision, emisividad, angulos)
             U, D = U + u_, D + d_
         return U, D

@@ -174,9 +174,12 @@ class TablaGotas:
 #   - la correccion por la lluvia de Wood 2000 (ec. 19), como el IFS;
 #   - r_e entre 4 y 30 µm.
 # ⚠️ Son valores de la Tierra ACTUAL (calibracion terrestre, c). P3N tiene aire natural preindustrial (ficha §6.4):
-# sobre tierra seguramente hay menos gotas que 313 cm^-3 (gotas mas grandes); la cifra preindustrial esta por buscar.
+# sobre tierra, GOTAS_TIERRA_P3N en lugar de 313 cm^-3 (gotas mas grandes). El modo Tierra sigue con las del IFS.
 CCN_OCEANO, CCN_TIERRA = 50.0, 900.0
 RE_MIN_UM, RE_MAX_UM = 4.0, 30.0
+
+
+GOTAS_TIERRA_P3N = 100.0     # cm^-3, aprobado por Carlos el 30/12/2026 (DISENO_FASE_5.2.md §7); probar 80 y 130
 
 
 def gotas_por_cm3(tierra, ccn=None):
@@ -188,10 +191,10 @@ def gotas_por_cm3(tierra, ccn=None):
     return -1.15e-3 * c * c + 0.963 * c + 5.30
 
 
-def radio_efectivo_um(lwc_gm3, tierra, rwc_gm3=0.0, ccn=None):
+def radio_efectivo_um(lwc_gm3, tierra, rwc_gm3=0.0, ccn=None, n_gotas=None):
     """Radio efectivo (µm) de las gotas de una nube con agua liquida lwc (g/m^3, dentro de la nube) y lluvia rwc."""
     k = 0.69 if tierra else 0.77
-    N = gotas_por_cm3(tierra, ccn)
+    N = gotas_por_cm3(tierra, ccn) if n_gotas is None else n_gotas          # en P3N, sobre tierra, GOTAS_TIERRA_P3N
     lwc = np.asarray(lwc_gm3, dtype=float)
     rwc = np.asarray(rwc_gm3, dtype=float)
     ratio = (0.222 / k) ** 0.333
