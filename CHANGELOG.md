@@ -7,6 +7,25 @@ En cada entrada:
 - **Clima exportado** dice si cambia el clima que M3N exporta por defecto para H3N.
 - **Pruebas** es el número de pruebas automáticas que pasan; "no consta" si no está documentado.
 
+## [4.6.0] — 2026-12-30
+
+- Fase: 5.2 (radiación por bandas y nubes).
+- Clima exportado: no cambia (todo lo de la 5.2 sigue sin conectar).
+- Pruebas: 371 (11 nuevas).
+- MENOR (NOMENCLATURA §3): capacidad nueva, sin conectar. El reparto lo aprobó Carlos el 29/12/2026.
+
+### Añadido
+- `fase52_reparto_luz.py`: los 409 grupos de la luz, con cortes a medida según el gas que domina (`medir_grupos.py --luz --cortes`), y `fase52_mapa.repartir_cortes`.
+- `herramientas/validar_tablas_luz.py`: las tablas de la luz terminadas frente a línea a línea.
+- `medir_metodo_luz.py --solo-columnas-de`: medir solo unas columnas dadas.
+
+### Cambiado
+- `generar_tablas_k.py --luz` usa ese reparto y calcula las bandas anchas por tramos (`k_grupos_por_tramos`), para que quepan en memoria.
+- `fase52_generador_nb.py`: el perfil de Voigt con dos series propias en lugar de llamar a scipy. En una banda real, el vapor va 2,6 veces más rápido; diferencia máxima, 1e-10 relativo.
+
+### Medido (sin conectar nada)
+- **Las tablas de la luz cumplen el criterio** (2 W/m² y 0,10 K/día, luz directa) en siete columnas nuevas (peor, 1,55 W/m² y 0,060 K/día) y en las diez de antes (1,57 y 0,058).
+
 ## [4.5.0] — 2026-12-29
 
 - Fase: 5.2 (radiación por bandas y nubes).

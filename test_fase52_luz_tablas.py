@@ -98,7 +98,7 @@ def tablas(tmp_path_factory, datos):
     prog = os.path.join(AQUI, "herramientas", "generar_tablas_k.py")
     r = subprocess.run([sys.executable, prog, "--luz", "--hitran", str(base / "hitran"), "--salida", str(base / "tablas"),
                         "--datos-luz", str(base / "datos_luz"), "--bandas", str(BANDA), "--gases", "H2O", "CO2",
-                        "--hilos", "2"], capture_output=True, text=True, timeout=1800)
+                        "--reparto", "K16", "--hilos", "2"], capture_output=True, text=True, timeout=1800)
     assert r.returncode == 0, r.stderr + r.stdout
     return base / "tablas" / "luz"
 
@@ -233,3 +233,66 @@ def test_medir_grupos(tablas, datos, tmp_path):
             with np.load(fichero) as m:
                 assert np.allclose(m["lbl"], lbl, atol=1e-9) and np.allclose(m["tab"], tab, atol=1e-6)
     assert e["K64"] < e["K16"]
+
+
+# ------------------------------------------------------------------------------------- cortes a medida (4.6.0, 409 grupos)
+def test_repartir_cortes():
+    """Los cortes de las 14 bandas suman 409 grupos; cada grupo es un tramo de profundidad de un gas dominante; y uno mal
+    escrito da error."""
+    import fase52_hitran as H
+    import fase52_reparto_luz as RL
+    import medir_grupos as MG
+    assert list(RL.REPARTO_LUZ) == list(H.BANDAS_LUZ)
+    assert sum(p.count(",") for t in RL.REPARTO_LUZ.values() for p in t.split(";")) == 409
+    rng = np.random.default_rng(5)
+    clave, dnu, gas = rng.random(4000) * 30, rng.random(4000) + 0.1, rng.integers(0, 3, 4000)
+    g, n = MP.repartir_cortes(clave, dnu, "O3:0,40,128;H2O:0,8,64,128", gas, ["H2O", "CO2", "O3"])
+    celda = MG.celdas_finas(clave, dnu, MP.K.nodos_g()[1])
+    assert n == 5
+    assert np.array_equal(g[gas == 2], (celda[gas == 2] >= 40).astype(int))
+    c = celda[gas == 0]
+    assert np.array_equal(g[gas == 0], 2 + (c >= 8) + (c >= 64))
+    assert np.array_equal(g[gas == 1], (celda[gas == 1] >= 40).astype(int))       # el CO2, sin cortes: con el primero
+    with pytest.raises(ValueError):
+        MP.repartir_cortes(clave, dnu, "H2O:0,64", gas, ["H2O", "CO2", "O3"])
+
+
+def test_k_por_tramos_es_el_mismo(datos):
+    """La misma cuenta por tramos (las bandas anchas no caben enteras en cada proceso) y de una vez."""
+    corte = "H2O:0,30,90,128;CO2:0,64,128"
+    mapa = MP.mapa_banda(datos, (7700, 8050), None, n_capas=8, umbral_tau=0.25, trozo=20011, reparto=corte,
+                         k_extra={"CO2": lambda nu, T, p: np.full(len(nu), 1e-25)})
+    assert len(mapa["pesos"]) == 5 and mapa["pesos"].sum() == pytest.approx(1.0) and np.all(mapa["pesos"] > 0)
+    for gas, v in (("H2O", 4e-3), ("CO2", 0.0)):
+        for p in (900.0, 5.0):
+            a = (*datos[gas], mapa, gas, p, 260.0, v, 1e24, 1e-7, None)
+            k0, per0 = MP.k_grupos(*a, peso_fn=lambda nu: nu ** 2)
+            k1, per1 = MP.k_grupos_por_tramos(*a, lambda nu: nu ** 2, None, 20011)
+            assert np.allclose(k1, k0, rtol=2e-4) and per1 == pytest.approx(per0, rel=1e-12)
+    assert np.all(MP.k_grupos_por_tramos(None, {}, mapa, "O2", 5.0, 260.0, 0.0, 1e24, 1e-7, None, lambda nu: nu, None, 20011)[0] == 0)
+
+
+def test_generador_y_validador_con_los_cortes(tablas, datos, tmp_path):
+    """De punta a punta con el reparto del modelo: el generador lo guarda, la luz directa con las tablas es la de los
+    mismos grupos sin interpolar salvo el error de la rejilla, y se niega a seguir en una carpeta con otro reparto. (No se
+    compara con K16: los cortes estan elegidos con las lineas de verdad, no con estas.)"""
+    import fase52_reparto_luz as RL
+    import medir_metodo_luz as ML
+    import validar_tablas_luz as VL
+    base = tablas.parent.parent
+    orden = [sys.executable, os.path.join(AQUI, "herramientas", "generar_tablas_k.py"), "--luz", "--hitran", str(base / "hitran"),
+             "--datos-luz", str(base / "datos_luz"), "--bandas", str(BANDA), "--gases", "H2O", "CO2", "--hilos", "2", "--salida"]
+    r = subprocess.run(orden + [str(tmp_path)], capture_output=True, text=True, timeout=1800)
+    assert r.returncode == 0, r.stderr + r.stdout
+    corte = RL.REPARTO_LUZ[(7700, 8050)]
+    with np.load(tmp_path / "luz" / "mapas" / f"mapa_b{BANDA:02d}.npz") as m:
+        assert str(m["reparto"]) == corte and len(m["pesos"]) == sum(p.count(",") for p in corte.split(";"))
+    r = subprocess.run(orden + [str(tablas.parent)], capture_output=True, text=True, timeout=1800)
+    assert r.returncode != 0 and "otro reparto" in r.stderr
+    col = {"ref": R.columna(30)}
+    ML_a = (str(base / "hitran"), str(base / "datos_luz"))
+    fichero, = ML.medir(*ML_a, str(tmp_path), [BANDA], col, 2, 30000)
+    con_tablas = VL.directa(LT.TablasLuz(str(tmp_path / "luz")), col["ref"])[BANDA]
+    assert np.abs(con_tablas - np.load(fichero)["tab"]).max() < 0.01
+    texto = "\n".join(ML.informe(str(tmp_path), [BANDA], col, {BANDA: 1.0}, 1000.0, lambda c: VL.directa(LT.TablasLuz(str(tmp_path / "luz")), c)))
+    assert "faltan bandas" in texto

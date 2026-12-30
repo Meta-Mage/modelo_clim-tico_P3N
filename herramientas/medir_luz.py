@@ -102,7 +102,7 @@ def main():
     import parametros as P
     ap = argparse.ArgumentParser(description="Error de las tablas de la luz de M3N frente al linea a linea")
     ap.add_argument("--hitran", default=os.path.expanduser("~/Documentos/B3N/datos/hitran"))
-    ap.add_argument("--tablas", default=os.path.expanduser("~/Documentos/B3N/datos/tablas_k/luz"))
+    ap.add_argument("--tablas", default=os.path.expanduser("~/Documentos/B3N/datos/tablas_k_4.5.0/luz"))
     ap.add_argument("--datos-luz", default=os.path.expanduser("~/Documentos/B3N/datos/luz"))
     ap.add_argument("--bandas", type=int, nargs="+", default=None)
     ap.add_argument("--columnas", nargs="+", default=["ref", "tropical", "polar"])

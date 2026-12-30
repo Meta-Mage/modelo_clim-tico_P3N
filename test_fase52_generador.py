@@ -121,7 +121,8 @@ def test_linea_sin_ensanchamiento_de_presion():
 def test_compilado_igual_que_numpy(banda, p, T, pedestal):
     """4.1.0: el bucle compilado (fase52_generador_nb) da lo mismo que el de numpy, al nivel del redondeo, tambien con
     lineas sin ensanchamiento de presion y con lineas fuera de la banda. La diferencia se compara con la suma de los
-    terminos sin pedestal: con el pedestal restado k puede quedar cerca de 0 por cancelacion."""
+    terminos sin pedestal: con el pedestal restado k puede quedar cerca de 0 por cancelacion. 4.6.0: mas 1e-14 del pico mas
+    alto, el redondeo de la serie de Weideman (cuenta solo donde k es miles de millones de veces menor que el pico)."""
     rng = np.random.default_rng(int(1000 * p) + int(T) + 1)
     a, b = banda
     lin = _lista(rng, 150, a - 30, b + 30)
@@ -131,4 +132,25 @@ def test_compilado_igual_que_numpy(banda, p, T, pedestal):
     ref = G.k_rapido(nu, S, c, gL, aD, quitar_pedestal=pedestal, compilado=False)
     k = G.k_rapido(nu, S, c, gL, aD, quitar_pedestal=pedestal)
     escala = G.k_rapido(nu, S, c, gL, aD, compilado=False) if pedestal else ref
-    assert np.all(np.isfinite(k)) and np.all(np.abs(k - ref) <= 1e-11 * escala)
+    assert np.all(np.isfinite(k)) and np.all(np.abs(k - ref) <= 1e-11 * escala + 1e-14 * escala.max())
+
+
+@pytest.mark.skipif(not G.NB.HAY_NUMBA, reason="sin numba")
+@pytest.mark.parametrize("y", [1e-8, 1e-5, 1e-3, 0.1, 1.0, 5.0, 8.0, 50.0])
+def test_voigt_compilado_es_el_de_scipy(y):
+    """4.6.0: las dos series del perfil de Voigt frente a scipy: lejos del centro, 1e-13 relativo; cerca, 1e-14 del pico."""
+    from scipy.special import voigt_profile
+    sigma = 0.007
+    e = sigma * np.sqrt(2.0)
+    g = y * e
+    for lejos, t in ((True, np.geomspace(G.NB.Z_SERIE, 60.0, 1000)), (False, np.linspace(-G.NB.Z_SERIE, G.NB.Z_SERIE, 2001))):
+        x, k = t * e, np.zeros(len(t))
+        a = (k, x, 0.0, 1.0, sigma, g, g / np.pi, g * g, 0, len(x))
+        if lejos:
+            G.NB._voigt_lejos(*a)
+        else:
+            G.NB._voigt_cerca(*a, np.empty((4, 256)))
+        lorentz, exacto, pico = g / np.pi / (x * x + g * g), voigt_profile(x, sigma, g), voigt_profile(0.0, sigma, g)
+        # k lleva restada la parte de Lorentz: el redondeo es el de la mayor de las dos
+        tope = 1e-13 * exacto if lejos else 1e-14 * np.maximum(pico, lorentz) + 1e-14 * lorentz
+        assert np.all(np.abs(k + lorentz - exacto) <= tope)

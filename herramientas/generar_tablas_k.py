@@ -164,17 +164,25 @@ def _mtckd(hitran):
     return C.leer_mtckd(ruta) if os.path.exists(ruta) else None
 
 
+def reparto_banda(ib, luz):
+    """El reparto en grupos de la banda (fase52_mapa.REPARTO_IR; en la luz, los cortes de fase52_reparto_luz, 4.6.0)."""
+    import fase52_mapa as MP
+    import fase52_reparto_luz as RL
+    return RL.REPARTO_LUZ[tuple(_bandas(True)[ib])] if luz else MP.REPARTO_IR.get(tuple(_bandas(False)[ib]), "K16")
+
+
 def hacer_mapa(args_tarea):
-    """Fase 1: el mapa de una banda (todos los gases, columna de referencia). Se guarda en mapas/mapa_bNN.npz."""
-    hitran, salida, gases, ib, luz_dir = args_tarea
+    """Fase 1: el mapa de una banda (todos los gases, columna de referencia). Se guarda en mapas/mapa_bNN.npz. El
+    reparto en grupos, si no se da el sexto argumento, es el de reparto_banda."""
+    hitran, salida, gases, ib, luz_dir, *resto = args_tarea
     import fase52_mapa as MP
     luz = luz_dir is not None
     fichero = os.path.join(_carpeta(salida, luz), "mapas", f"mapa_b{ib:02d}.npz")
     banda = _bandas(luz)[ib]
-    reparto = "K16" if luz else MP.REPARTO_IR.get(tuple(banda), "K16")
+    reparto = resto[0] if resto and resto[0] else reparto_banda(ib, luz)
     if os.path.exists(fichero):
         with np.load(fichero) as d:
-            if len(d["pesos"]) != int(reparto[1:]) or (str(d["reparto"]) if "reparto" in d.files else "K16") != reparto:
+            if (str(d["reparto"]) if "reparto" in d.files else "K16") != reparto:
                 raise RuntimeError(f"{fichero} tiene otro reparto en grupos (ahora, {reparto}): usa otra carpeta con --salida")
         return fichero, 0.0
     t0 = time.time()
@@ -190,7 +198,8 @@ def hacer_mapa(args_tarea):
         extra = {"O3": k_o3} if "O3" in gases else {}
         if "CIA" in gases and k_cia is not None:
             extra["CIA"] = k_cia
-        mp_ = MP.mapa_banda(datos, banda, _mtckd(hitran), umbral_tau=UMBRAL_TAU_LUZ, k_extra=extra, trozo=TROZO)
+        mp_ = MP.mapa_banda(datos, banda, _mtckd(hitran), umbral_tau=UMBRAL_TAU_LUZ, k_extra=extra, trozo=TROZO,
+                            reparto=reparto)
     else:
         mp_ = MP.mapa_banda(datos, banda, _mtckd(hitran), reparto=reparto, trozo=None if reparto == "K16" else TROZO)
     np.savez_compressed(fichero + ".tmp.npz", nu=mp_["nu"], dnu=mp_["dnu"], grupo=mp_["grupo"], pesos=mp_["pesos"],
@@ -206,6 +215,27 @@ def cargar_mapa(salida, ib, luz=False):
             "pm_ref": d["pm_ref"], "u_ref": {k[6:]: d[k] for k in d.files if k.startswith("u_ref_")}}
 
 
+def _plano(salida, ib, campo):
+    return os.path.join(_carpeta(salida, True), "mapas", f"plano_b{ib:02d}_{campo}.npy")
+
+
+def desplegar_mapa(salida, ib):
+    """La rejilla y los grupos de un mapa de la luz en .npy sin comprimir: asi todos los procesos comparten la misma copia
+    en memoria (la banda mayor tiene 58 millones de puntos)."""
+    mapa = cargar_mapa(salida, ib, luz=True)
+    for campo in ("nu", "dnu", "grupo"):
+        f = _plano(salida, ib, campo)
+        np.save(f + ".tmp.npy", mapa[campo])
+        os.replace(f + ".tmp.npy", f)
+
+
+def cargar_mapa_compartido(salida, ib):
+    with np.load(os.path.join(_carpeta(salida, True), "mapas", f"mapa_b{ib:02d}.npz")) as d:
+        m = {"banda": tuple(d["banda"]), "pesos": d["pesos"], "pm_ref": d["pm_ref"],
+             "u_ref": {k[6:]: d[k] for k in d.files if k.startswith("u_ref_")}}
+    return {**m, **{c: np.load(_plano(salida, ib, c), mmap_mode="r") for c in ("nu", "dnu", "grupo")}}
+
+
 def calcular(args_tarea):
     """Fase 2: una casilla (gas, banda, presion) con todas las temperaturas y fracciones de vapor."""
     hitran, salida, (gas, ib, ip, p, vmrs), luz_dir = args_tarea
@@ -215,7 +245,7 @@ def calcular(args_tarea):
     if os.path.exists(fichero):
         return fichero, 0.0
     t0 = time.time()
-    mapa = cargar_mapa(salida, ib, luz)
+    mapa = cargar_mapa_compartido(salida, ib) if luz else cargar_mapa(salida, ib)
     lineas, isotopos = _lineas_banda(hitran, gas, _bandas(luz)[ib])
     mtckd = _mtckd(hitran) if gas == "H2O" else None
     peso_fn = k_extra = None
@@ -230,8 +260,12 @@ def calcular(args_tarea):
             if iv >= VMR_ARRIBA and p < P_VMR_MIN:   # copia de la ultima calculada (ver la rejilla, arriba)
                 k[it, iv], perdida[it, iv] = k[it, VMR_ARRIBA - 1], perdida[it, VMR_ARRIBA - 1]
                 continue
+            if luz:                                       # por tramos: las bandas anchas no caben en cada proceso
+                k[it, iv], perdida[it, iv] = MP.k_grupos_por_tramos(lineas, isotopos, mapa, gas, p, float(T), v, U_MAX[gas],
+                                                                    UMBRAL, mtckd, peso_fn, k_extra, TROZO)
+                continue
             k[it, iv], perdida[it, iv] = MP.k_grupos(lineas, isotopos, mapa, gas, p, float(T), v, U_MAX[gas], UMBRAL,
-                                                     mtckd, peso_fn=peso_fn, k_extra=k_extra)
+                                                     mtckd)
     if not np.all(np.isfinite(k)):                 # nunca se guarda una casilla con NaN o infinitos
         raise RuntimeError(f"{gas}, banda {ib}, presion {ip}: k no finito (avisa a Claude)")
     np.savez(fichero + ".tmp.npz", k=k, perdida=perdida, segundos=time.time() - t0)
@@ -271,6 +305,7 @@ def main():
     ap.add_argument("--datos-luz", default=os.path.expanduser("~/Documentos/B3N/datos/luz"),
                     help="carpeta de herramientas/descargar_luz.py y preparar_espectro_s3n.py")
     ap.add_argument("--hilos", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument("--reparto", default=None, help="un mismo reparto en todas las bandas (K16...); por defecto, el del modelo")
     ap.add_argument("--prueba", action="store_true", help="solo 4 bandas y 3 presiones, para medir el tiempo")
     a = ap.parse_args()
     luz = a.luz
@@ -296,13 +331,19 @@ def main():
     t0, hechas, ahora = time.time(), 0, 0
     # los mapas necesitan mas memoria (hasta ~2-3 GB por banda): como mucho 3 a la vez
     with mp.get_context("spawn").Pool(max(1, min(a.hilos, len(bandas), 3))) as pool:
-        for f, dt in pool.imap_unordered(hacer_mapa, [(a.hitran, a.salida, a.gases, ib, luz_dir) for ib in bandas]):
+        for f, dt in pool.imap_unordered(hacer_mapa, [(a.hitran, a.salida, a.gases, ib, luz_dir, a.reparto) for ib in bandas]):
             hechas += 1
             ahora += dt > 0
             _barra(hechas, len(bandas), t0, ahora, "mapas   ")
     print(flush=True)
     # fase 2: casillas
     lista = tareas(a.gases, bandas, a.prueba, luz)
+    if luz:
+        for ib in bandas:
+            if not all(os.path.exists(_plano(a.salida, ib, c)) for c in ("nu", "dnu", "grupo")):
+                desplegar_mapa(a.salida, ib)
+        tam = {ib: os.path.getsize(_plano(a.salida, ib, "nu")) for ib in bandas}
+        lista.sort(key=lambda t: -tam[t[1]] * (3 if t[0] == "H2O" else 1))        # las mas largas primero: acaban a la vez
     hechas = sum(os.path.exists(os.path.join(dir_sal, "casillas_mapa", f"{g}_b{ib:02d}_p{ip:02d}.npz"))
                  for g, ib, ip, _, _ in lista)
     print(f"{len(lista)} casillas ({hechas} ya hechas); {a.hilos} hilos", flush=True)
@@ -344,9 +385,9 @@ def main():
         e = np.load(os.path.join(luz_dir, "espectro_s3n.npz"))
         np.savez_compressed(os.path.join(dir_sal, "mapas_luz.npz"), bandas=np.array([todas[i] for i in bandas]),
                             indices_banda=np.array(bandas), pesos=pesos,
-                            fraccion_estrella=np.array([MP.fracciones_estrella(m, peso_fn) for m in mapas]),
+                            fraccion_estrella=np.array([relleno(MP.fracciones_estrella(m, peso_fn)) for m in mapas]),
                             fraccion_banda=e["fraccion_bandas_luz"][bandas], T_estrella=e["T"],
-                            rayleigh_cm2=np.array([MP.rayleigh_grupos(m, peso_fn, lambda l: RY.seccion_aire(l, aire))
+                            rayleigh_cm2=np.array([relleno(MP.rayleigh_grupos(m, peso_fn, lambda l: RY.seccion_aire(l, aire)))
                                                    for m in mapas]),
                             metodo="mapa (T9, luz T25)")
     else:

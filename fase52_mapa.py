@@ -52,6 +52,30 @@ def repartir(clave, dnu, reparto="K16", gas=None, n_gases=1):
     return (prof // (64 // n)) * 2 + (gas != principal), n
 
 
+def repartir_cortes(clave, dnu, reparto, gas, nombres):
+    """(grupo, cuantos grupos) con cortes a medida (4.6.0, la luz: fase52_reparto_luz). reparto: "H2O:0,12,128;O2:0,128": por
+    cada gas que domina (el que mas absorbe hasta la profundidad de la clave; gas: su indice en 'nombres'), los bordes
+    de sus grupos en celdas de profundidad: los 16 grupos de fase52_k.nodos_g, cada uno en 8 partes iguales. Un numero
+    de onda dominado por un gas sin cortes (solo si se cambian los gases) va con los del primero."""
+    pesos = np.repeat(K.nodos_g()[1] / 8, 8)
+    celda = F.agrupar_mapa(clave, dnu, pesos)
+    grupo, n, hechos = np.zeros(len(celda), dtype=np.int64), 0, []
+    for parte in reparto.split(";"):
+        g, bordes = parte.split(":")
+        bordes = np.array([int(x) for x in bordes.split(",")])
+        if bordes[0] != 0 or bordes[-1] != len(pesos) or np.any(np.diff(bordes) <= 0):
+            raise ValueError(f"cortes mal escritos: {parte}")
+        s = gas == nombres.index(g) if g in nombres else np.zeros(len(celda), dtype=bool)
+        if not hechos:
+            primero = bordes
+        grupo[s] = n + np.searchsorted(bordes, celda[s], side="right") - 1
+        n += len(bordes) - 1
+        hechos.append(s)
+    resto = ~np.any(hechos, axis=0)
+    grupo[resto] = np.searchsorted(primero, celda[resto], side="right") - 1
+    return grupo, n
+
+
 def _lineas_cerca(par, a, b):
     """Las lineas de un gas con centro a menos de 25 cm^-1 del tramo [a, b] (las demas no llegan: corte T13)."""
     lineas, iso = par
@@ -71,16 +95,18 @@ def mapa_banda(datos, banda, mtckd, n_capas=30, umbral_tau=1.0, k_extra=None, tr
     k_extra: {gas: funcion (nu, T, p_hPa) -> k por molecula del gas} que se suma (el ozono en el ultravioleta y el
     visible; "CIA", por molecula de aire). trozo: si se da, la rejilla se recorre en tramos de ese numero de puntos (la
     clave de cada numero de onda solo depende de el; el reparto en grupos se hace al final con toda la banda): para
-    las bandas anchas de la luz, que no caben enteras en memoria. reparto: el de 'repartir'; los G necesitan trozo."""
+    las bandas anchas de la luz, que no caben enteras en memoria. reparto: el de 'repartir' o, si lleva ":", el de
+    'repartir_cortes'; los que separan por gas necesitan trozo."""
     col = R.columna(n_capas, Ts=R.COLUMNAS["ref"])
     nu, dnu = R.rejilla_comun(datos, banda, col)
     k_extra = k_extra or {}
 
-    por_gas = reparto[0] == "G"
-    if por_gas and (trozo is None or k_extra):
-        raise ValueError("los repartos por gas se hacen por trozos y solo con lineas y continuo")
+    por_gas = reparto[0] == "G" or ":" in reparto
+    nombres = list(datos) + [g for g in k_extra if g not in datos]
+    if por_gas and trozo is None:
+        raise ValueError("los repartos por gas se hacen por trozos")
 
-    def tau_de(nu_t, datos_t):
+    def tau_de(nu_t, datos_t, k_extra=k_extra):
         tau = np.zeros((n_capas, len(nu_t)))           # la suma de los gases, gas a gas (asi cabe en memoria)
         for gas, par in datos_t.items():
             tau += sum(R.espesores({gas: par}, nu_t, col, mtckd).values(), np.zeros((n_capas, len(nu_t))))
@@ -101,9 +127,10 @@ def mapa_banda(datos, banda, mtckd, n_capas=30, umbral_tau=1.0, k_extra=None, tr
             a, b = nu[sl][0] - dnu[sl][0], nu[sl][-1] + dnu[sl][-1]
             cerca = {g: _lineas_cerca(par, a, b) for g, par in datos.items()}
             if por_gas:
-                acum = np.zeros((len(datos), n_capas + 1, len(nu[sl])))
-                for ig, (g, par) in enumerate(cerca.items()):
-                    np.cumsum(tau_de(nu[sl], {g: par}), axis=0, out=acum[ig, 1:])
+                acum = np.zeros((len(nombres), n_capas + 1, len(nu[sl])))
+                for ig, g in enumerate(nombres):
+                    uno = tau_de(nu[sl], {g: cerca[g]} if g in cerca else {}, {g: k_extra[g]} if g in k_extra else {})
+                    np.cumsum(uno, axis=0, out=acum[ig, 1:])
                 total = acum.sum(axis=0) / umbral_tau
                 llega = total >= 1.0
                 nivel = np.where(llega.any(axis=0), llega.argmax(axis=0), n_capas)      # donde se mide la profundidad
@@ -114,7 +141,10 @@ def mapa_banda(datos, banda, mtckd, n_capas=30, umbral_tau=1.0, k_extra=None, tr
             clave[sl] = F.clave_mapa(np.vstack([np.zeros(tau.shape[1]), np.cumsum(tau, axis=0)]) / umbral_tau)
     if not np.all(np.isfinite(clave)):            # un NaN se iria a un grupo cualquiera sin avisar
         raise ValueError(f"mapa de la banda {banda}: espesores no finitos")
-    grupo, n_g = repartir(clave, dnu, reparto, gas_max, len(datos))
+    if ":" in reparto:
+        grupo, n_g = repartir_cortes(clave, dnu, reparto, gas_max, nombres)
+    else:
+        grupo, n_g = repartir(clave, dnu, reparto, gas_max, len(nombres))
     pesos_mapa = np.bincount(grupo, weights=dnu, minlength=n_g) / dnu.sum()
     u_ref = {gas: col["vmr"][gas] * col["n_aire"] for gas in list(R.GASES) + ["O2"]}
     u_ref["aire"] = col["n_aire"]
@@ -167,6 +197,56 @@ def k_grupos(lineas, isotopos, mapa, gas, p_hPa, T, vmr_self, u_max, umbral, mtc
     peso = (nu ** 3 / np.expm1(F.C2 * nu / T) if peso_fn is None else np.asarray(peso_fn(nu), dtype=float)) * dnu
     kg = F.media_transmision_por_grupo((k * u)[None, :], peso, grupo, n_g)[0] / u
     return kg, perdida
+
+
+def k_grupos_por_tramos(lineas, isotopos, mapa, gas, p_hPa, T, vmr_self, u_max, umbral, mtckd, peso_fn, k_extra, trozo):
+    """Como k_grupos (la misma cuenta), con la banda por tramos de 'trozo' puntos: solo hay un tramo en memoria (4.6.0,
+    las bandas anchas de la luz; el mapa puede venir de archivos .npy sin cargar)."""
+    n_g, es_vapor, perdida = len(mapa["pesos"]), gas == "H2O", 0.0
+    if lineas is not None:                           # la cota de lo descartado (T14), con las lineas de toda la banda
+        a, b = mapa["banda"]
+        for iso, inf in isotopos.items():
+            m = (lineas["iso"] == iso) & (lineas["nu0"] > a - 25.0) & (lineas["nu0"] < b + 25.0)
+            if m.any():
+                S = G.parametros({kk: v[m] for kk, v in lineas.items()}, T, p_hPa / 1013.25, vmr_self * p_hPa / 1013.25,
+                                 G.q_de(inf["T"], inf["Q"], T), G.q_de(inf["T"], inf["Q"], G.T_REF), inf["masa_u"])[0]
+                perdida += G.descartar(S, u_max, umbral)[1]
+    if lineas is None and k_extra is None and not (es_vapor and mtckd is not None):
+        return np.zeros(n_g), 0.0
+    n = len(mapa["nu"])
+    u = max(vmr_self, 1e-12) * u_referencia(mapa, "aire", p_hPa) if es_vapor else \
+        u_referencia(mapa, gas if gas in mapa["u_ref"] else "aire", p_hPa)
+    absor, trans, total = np.zeros(n_g), np.zeros(n_g), np.zeros(n_g)
+    cortes = [slice(i, min(i + trozo, n)) for i in range(0, n, trozo)]
+    if len(cortes) > 1 and cortes[-1].stop - cortes[-1].start < 1000:
+        cortes[-2:] = [slice(cortes[-2].start, n)]
+    for sl in cortes:
+        nu, dnu, grupo = (np.array(mapa[x][sl]) for x in ("nu", "dnu", "grupo"))
+        lin, _ = _lineas_cerca((lineas, isotopos), nu[0] - dnu[0], nu[-1] + dnu[-1])
+        k = np.zeros(len(nu))
+        for iso, inf in isotopos.items() if lin is not None else ():
+            m = lin["iso"] == iso
+            if not m.any():
+                continue
+            S, c, gL, aD = G.parametros({kk: v[m] for kk, v in lin.items()}, T, p_hPa / 1013.25, vmr_self * p_hPa / 1013.25,
+                                        G.q_de(inf["T"], inf["Q"], T), G.q_de(inf["T"], inf["Q"], G.T_REF), inf["masa_u"])
+            q, _ = G.descartar(S, u_max, umbral)
+            if len(q):
+                k += G.k_rapido(nu, S[q], c[q], gL[q], aD[q], quitar_pedestal=es_vapor)
+        if es_vapor:
+            k = np.maximum(k, 0.0)
+            if mtckd is not None:
+                from fase52_continuo import k_continuo
+                k += k_continuo(nu, T, p_hPa, vmr_self, mtckd)
+        if k_extra is not None:
+            k = k + np.maximum(k_extra(nu, T, p_hPa), 0.0)
+        peso, t = np.asarray(peso_fn(nu), dtype=float) * dnu, -F.DIFUSIVIDAD * k * u
+        absor -= np.bincount(grupo, weights=peso * np.expm1(t), minlength=n_g)
+        trans += np.bincount(grupo, weights=peso * np.exp(t), minlength=n_g)
+        total += np.bincount(grupo, weights=peso, minlength=n_g)
+    s = np.where(total > 0, total, 1.0)                                      # fase52_infrarrojo.media_transmision_por_grupo
+    a, tr = absor / s, np.where(total > 0, trans / s, 1.0)
+    return np.where(a < 0.5, -np.log1p(-np.minimum(a, 0.5)), -np.log(np.maximum(tr, 1e-300))) / F.DIFUSIVIDAD / u, perdida
 
 
 def fracciones_planck(mapa, T):

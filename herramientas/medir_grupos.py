@@ -310,10 +310,99 @@ def informe(salida, luz, cols, lbl_de, datos_luz):
     return L
 
 
+# ---------------------------------------------------------------------------------- cortes a medida de la luz (4.6.0)
+MAX_TRAMOS = 40                          # por banda y gas dominante
+
+
+def _cortes_banda(args):
+    """Por cada gas que domina en la banda: (banda, gas, coste minimo con 1..MAX_TRAMOS tramos, sus bordes, sus errores). El
+    coste de un tramo de celdas de profundidad es su peor error propio en todas las columnas, alturas del sol y niveles
+    (flujo o calentamiento, cada uno entre su objetivo); los tramos se eligen por programacion dinamica para que sea
+    minima la SUMA de los costes: sin contar con que los errores de unos y otros se compensen."""
+    salida, ib, cols, S = args
+    ng, nz = len(gases(True)), N_G * SUB
+    ds = {nc: dict(np.load(_fichero(salida, True, ib, nc))) for nc in cols}
+    I, J = np.triu_indices(nz + 1, 1)
+    pos = np.zeros((nz + 1, nz + 1), dtype=int)
+    pos[I, J] = np.arange(len(I))
+    out = []
+    for a in range(ng):
+        if ds["ref"]["anchura"].reshape(nz, ng)[:, a].sum() == 0:
+            continue
+
+        def tramos(x):                                                     # la suma de x en cada tramo [I, J)
+            c = np.cumsum(x.reshape(x.shape[:-1] + (nz, ng))[..., a], axis=-1)
+            c = np.concatenate([np.zeros(c.shape[:-1] + (1,)), c], axis=-1)
+            return c[..., J] - c[..., I]
+        coste, err = np.zeros(len(I)), {}
+        for nc, col in cols.items():
+            d = ds[nc]
+            w = tramos(d["peso"][0])
+            s = np.where(w > 0, w, 1.0)
+            ab, tr = tramos(d["absor"]) / s, tramos(d["trans"]) / s
+            t = np.where(ab < 0.5, -np.log1p(-np.minimum(ab, 0.5)), -np.log(np.maximum(tr, 1e-300))) / F.DIFUSIVIDAD
+            u = np.array([cantidad(col, x) for x in gases(True)])
+            cum = np.vstack([np.zeros(len(I)), np.cumsum((t * (u / d["u_prom"])[:, :, None]).sum(axis=0), axis=0)])
+            lbl = tramos(d["directa"])
+            for j, mu in enumerate(MU0):
+                e = np.where(w > 0, w * np.exp(-cum / mu) - lbl[j], 0.0) / d["peso"].sum() * S * mu
+                q = (e[:-1] - e[1:]) / (col["dp"] / R.G_P3N * R.CP)[:, None] * 86400.0
+                q = np.sqrt(np.mean(q[col["pm"] >= ML.P_CALENTAMIENTO] ** 2, axis=0))
+                coste = np.maximum(coste, np.maximum(np.abs(e).max(axis=0) / OBJETIVO[True][0], q / OBJETIVO[True][1]))
+                err[nc, mu] = e.astype(np.float32)
+        C = np.full((nz + 1, nz + 1), np.inf)
+        C[I, J] = coste
+        f, previos = C[0], []
+        costes, bordes = [f[nz]], [[0, nz]]
+        for _ in range(2, MAX_TRAMOS + 1):
+            m = f[:, None] + C
+            previos.append(m.argmin(axis=0))
+            f, j, b = m.min(axis=0), nz, [nz]
+            for p in previos[::-1]:
+                j = int(p[j])
+                b.append(j)
+            costes.append(f[nz])
+            bordes.append([0] + b[::-1])
+        errores = [{c: e[:, [pos[x, y] for x, y in zip(b[:-1], b[1:])]].sum(axis=1) for c, e in err.items()} for b in bordes]
+        out.append((ib, a, np.array(costes), bordes, errores))
+    return out
+
+
+def cortes_luz(salida, cols, S, hilos=4, bandas=None):
+    """El reparto a medida: se van dando grupos al (banda, gas) donde mas baja el coste por grupo añadido, hasta cumplir el
+    objetivo. Devuelve ({banda: texto para fase52_mapa.repartir_cortes}, grupos, peor flujo, peor calentamiento)."""
+    with mp.get_context("spawn").Pool(hilos) as pool:
+        partes = [x for r in pool.map(_cortes_banda, [(salida, ib, cols, S[ib]) for ib in (bandas or range(len(S)))], 1) for x in r]
+    n = [1] * len(partes)
+
+    def medidas():
+        v = []
+        for c in partes[0][4][0]:
+            d, col = sum(p[4][k - 1][c] for p, k in zip(partes, n)), cols[c[0]]
+            q = (d[:-1] - d[1:]) / (col["dp"] / R.G_P3N * R.CP) * 86400.0
+            v.append((np.abs(d).max(), np.sqrt(np.mean(q[col["pm"] >= ML.P_CALENTAMIENTO] ** 2))))
+        return max(x[0] for x in v), max(x[1] for x in v)
+    while True:
+        m = medidas()
+        if m[0] < OBJETIVO[True][0] and m[1] < OBJETIVO[True][1]:
+            break
+        gana = [max(((p[2][k - 1] - p[2][j - 1]) / (j - k), j) for j in range(k + 1, min(k + 6, MAX_TRAMOS) + 1))
+                if k < MAX_TRAMOS else (0.0, k) for p, k in zip(partes, n)]
+        i = max(range(len(gana)), key=lambda x: gana[x][0])
+        if gana[i][0] <= 1e-9:
+            raise RuntimeError(f"no se alcanza el objetivo: {m}")
+        n[i] = gana[i][1]
+    out = {}
+    for p, k in sorted(zip(partes, n), key=lambda x: (x[0][0], -len(x[0][3][x[1] - 1]))):
+        out.setdefault(p[0], []).append(gases(True)[p[1]] + ":" + ",".join(map(str, p[3][k - 1])))
+    return {ib: ";".join(v) for ib, v in out.items()}, sum(n), *m
+
+
 def main():
     ap = argparse.ArgumentParser(description="Que reparto en grupos necesitan las tablas k (Fase 5.2)")
     ap.add_argument("--luz", action="store_true")
     ap.add_argument("--informe", action="store_true", help="solo el informe, con las bandas que haya")
+    ap.add_argument("--cortes", action="store_true", help="elige los cortes a medida de la luz y los escribe (4.6.0; segundos)")
     ap.add_argument("--hitran", default=os.path.expanduser("~/Documentos/B3N/datos/hitran"))
     ap.add_argument("--datos-luz", default=os.path.expanduser("~/Documentos/B3N/datos/luz"))
     ap.add_argument("--bandas", type=int, nargs="+", default=None)
@@ -325,6 +414,15 @@ def main():
     mapas = os.path.join("outputs", *(("metodo_luz", "luz") if a.luz else ("metodo_k",)), "mapas")
     os.makedirs(a.salida, exist_ok=True)
     t0 = time.time()
+    if a.cortes:
+        import parametros as P
+        with np.load(os.path.join(a.datos_luz, "espectro_s3n.npz")) as e:
+            S = e["fraccion_bandas_luz"] / e["fraccion_bandas_luz"].sum() * P.S3N_LUMINOSIDAD / (4 * np.pi * P.SEMIEJE_MAYOR ** 2)
+        cortes, n, flujo, q = cortes_luz(a.salida, cols, S)
+        print(f"# {n} grupos; metodo solo, en las columnas usadas para elegir: {flujo:.3f} W/m2, {q:.3f} K/dia")
+        for ib, texto in cortes.items():
+            print(f"    {H.BANDAS_LUZ[ib]}:\n        \"{texto}\",")
+        return
     if not a.informe:
         bandas = a.bandas or range(len(H.BANDAS_LUZ if a.luz else H.BANDAS_IR))
         for ib, n, igual, tc, t in medir(a.hitran, a.datos_luz, mapas, a.salida, a.luz, bandas, cols, a.hilos):

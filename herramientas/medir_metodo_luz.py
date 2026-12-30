@@ -1,4 +1,4 @@
-# medir_metodo_luz.py -- 4.4.0, Fase 5.2: error del METODO de las tablas de la luz (T25: mapa fijo de 16 grupos, promedio
+# medir_metodo_luz.py -- 4.4.0, Fase 5.2: error del METODO de las tablas de la luz (T25: mapa fijo de grupos, promedio
 # pesado con la luz de S3N) frente al calculo linea a linea, ANTES de hacer las tablas. Como medir_metodo_k.py en el
 # infrarrojo. Diagnostico: no cambia nada del modelo.
 #
@@ -36,8 +36,8 @@ GASES = tuple(G.GASES_LUZ) + ("CIA",)
 TROZO = 200000        # puntos de la rejilla por tramo: asi trabajan todos los procesos a la vez, con poca memoria
 
 
-def columnas(fichero=None):
-    out = {nc: R.columna(30, Ts=Ts) for nc, Ts in R.COLUMNAS.items()}
+def columnas(fichero=None, solo_fichero=False):
+    out = {} if solo_fichero else {nc: R.columna(30, Ts=Ts) for nc, Ts in R.COLUMNAS.items()}
     if fichero:
         out.update(CC.leer(fichero))
     return out
@@ -146,12 +146,16 @@ def errores(lbl, tab, S, col):
     return out
 
 
-def informe(salida, bandas, cols, fraccion, S0):
+def informe(salida, bandas, cols, fraccion, S0, tablas=None):
+    """tablas: None (los grupos sin interpolar, de las medidas) o funcion(col) -> (bandas, mu0, niveles), con las tablas."""
     L = [f"Luz directa, grupos - linea a linea; S0 = {S0:.1f} W/m2. Suelo y peor nivel, W/m2; calentamiento, K/dia (hasta "
          f"{P_CALENTAMIENTO:g} hPa)", f"{'columna':16s}{'mu0':>5s}{'luz al suelo':>13s}{'suelo':>8s}{'peor':>7s}{'dQ rms':>8s}{'dQ max':>8s}   bandas que mas pesan en el suelo"]
     bien = True
     for nc, col in cols.items():
-        d = {ib: np.load(_fichero(salida, ib, nc)) for ib in bandas}
+        d = {ib: dict(np.load(_fichero(salida, ib, nc))) for ib in bandas}
+        if tablas is not None:
+            t = tablas(col)
+            d = {ib: {"lbl": d[ib]["lbl"], "tab": t[ib]} for ib in bandas}
         lbl, tab = (sum(fraccion[ib] * d[ib][k] for ib in bandas) for k in ("lbl", "tab"))
         for j, e in enumerate(errores(lbl, tab, S0, col)):
             por = sorted(((float((d[ib]["tab"][j, -1] - d[ib]["lbl"][j, -1]) * fraccion[ib] * S0 * MU0[j]), ib) for ib in bandas),
@@ -170,13 +174,14 @@ def main():
     ap.add_argument("--hitran", default=os.path.expanduser("~/Documentos/B3N/datos/hitran"))
     ap.add_argument("--datos-luz", default=os.path.expanduser("~/Documentos/B3N/datos/luz"))
     ap.add_argument("--columnas-de", default=os.path.join("outputs", "metodo_k_comprobacion", "columnas.npz"))
+    ap.add_argument("--solo-columnas-de", action="store_true", help="sin las tres de fase52_referencia")
     ap.add_argument("--bandas", type=int, nargs="+", default=list(range(len(H.BANDAS_LUZ))))
     ap.add_argument("--hilos", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--salida", default=os.path.join("outputs", "metodo_luz"))
     a = ap.parse_args()
     for d in ("mapas", "casillas_mapa"):
         os.makedirs(os.path.join(a.salida, "luz", d), exist_ok=True)
-    cols, t0 = columnas(a.columnas_de), time.time()
+    cols, t0 = columnas(a.columnas_de, a.solo_columnas_de), time.time()
     with mp.get_context("spawn").Pool(min(3, a.hilos)) as pool:           # los mapas piden mas memoria
         for f, dt in pool.imap_unordered(G.hacer_mapa, [(a.hitran, a.salida, GASES, ib, a.datos_luz) for ib in a.bandas]):
             print(f"{os.path.basename(f)}: {dt / 60:.1f} min | {(time.time() - t0) / 60:.0f} min en total", flush=True)

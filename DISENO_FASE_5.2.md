@@ -665,6 +665,25 @@ El criterio **SE CUMPLE** en estas tres columnas (W/m² y K/día, error completo
 - **Si alguna no cumple, se le dice a Carlos sin retocar nada.**
 - **Los cortes son para el aire de P3N:** si se cambia mucho la composición, hay que volver a comprobarlos.
 
+**RESULTADO, MEDIDO el 30/12/2026 en el PC de Carlos: SE CUMPLE en las siete columnas nuevas y en las diez de antes** (`validar_tablas_luz.py`; el peor de los tres μ0, W/m² y K/día):
+
+| Columna nueva | Peor nivel | Calentamiento rms |
+|---|---|---|
+| p3n_salto | 1,31 | 0,058 |
+| p3n_inversion | 1,36 | 0,060 |
+| p3n_seca | 1,14 | 0,058 |
+| p3n_alta | 1,13 | 0,060 |
+| p3n_p99 | 1,25 | 0,058 |
+| desierto_caliente | 1,55 | 0,014 |
+| templada | 1,15 | 0,013 |
+
+- **Las diez de antes:** la peor en flujo es la polar, 1,57 W/m²; en calentamiento, p3n_fria y p3n_caliente, 0,058 K/día.
+- **El error no es al azar:** en las 17 columnas llega al suelo algo menos de luz que línea a línea (de 0,24 a 1,57 W/m²).
+- **Qué no se ha comprobado aquí:** la dispersión (Rayleigh y nubes). El criterio es solo de la luz directa.
+- **Cálculo:** 10 h 11 min (mapas, 1 h 50 min; 3528 casillas, 8 h 21 min). Tablas en `~/Documentos/B3N/datos/tablas_k_4.5.0/luz`.
+- **Coste, medido:** `TablasLuz.flujos` tarda 203 ms por columna de 30 capas y ángulo, grupo a grupo en Python; el infrarrojo, 14 ms. Hay que acelerarla antes de conectarla.
+- **El perfil de Voigt (4.6.0):** lejos del centro, su serie asintótica (NIST DLMF 7.12.1); cerca, la serie racional de Weideman 1994 (*SIAM J. Numer. Anal.* 31, 1497) con 40 términos, cuya fórmula se ha leído ✅ en Al Azah y Chandler-Wilde (arXiv:2010.05659, ec. 79); el original no se ha leído. Comprobado contra scipy.
+
 **Lo que queda pendiente de la 5.2, en orden:**
 - **El infrarrojo por bandas** con las tablas k y el dos flujos que ya tiene M3N (T5).
 - **Los datos:**
