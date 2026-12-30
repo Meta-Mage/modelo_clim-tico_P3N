@@ -34,7 +34,7 @@ def test_hielo_igual_que_la_tabla_de_warren_y_brandt(lam, n, k):
 
 def test_agua_en_los_nodos_es_el_dato():
     """En un punto de la rejilla de Rowe et al. y a una de sus temperaturas, el valor es el de la tabla; a 25 °C y en
-    un punto de Hale y Querry, el de Hale y Querry."""
+    un punto de Hale y Querry, el de Hale y Querry (menos de 0,667 a 2,6 µm, donde solo se usa Rowe: 4.7.0)."""
     d = I.datos()
     for i, T in enumerate(d["rowe_T"]):
         for j in (0, 5000, 12000, len(d["rowe_lam"]) - 1):
@@ -42,6 +42,8 @@ def test_agua_en_los_nodos_es_el_dato():
             assert m.real == pytest.approx(d["rowe_n"][i, j], rel=1e-12)
             assert m.imag == pytest.approx(d["rowe_k"][i, j], rel=1e-9)
     for j in range(len(d["hq_lam"])):
+        if d["rowe_lam"][0] <= d["hq_lam"][j] < I.LAM_HQ_FINA:
+            continue
         m = I.indice_agua(d["hq_lam"][j], I.T_HQ)
         assert m.real == pytest.approx(d["hq_n"][j], rel=1e-12)
         assert m.imag == pytest.approx(d["hq_k"][j], rel=1e-9)
@@ -56,6 +58,18 @@ def test_agua_lineal_en_la_temperatura_y_extremos():
     assert np.array_equal(I.indice_agua(lam, 200.0), I.indice_agua(lam, 240.0))    # por debajo: el de 240 K
     assert np.array_equal(I.indice_agua(lam, 330.0), I.indice_agua(lam, I.T_HQ))   # por encima: el de 298 K
     assert np.array_equal(I.indice_agua(500.0, 290.0), I.indice_agua(500.0, 273.0))  # > 200 µm: solo Rowe
+
+
+def test_bandas_del_agua_en_el_infrarrojo_cercano():
+    """4.7.0: a 25 °C, k en las bandas de 1,45 y 1,94 µm, a menos del 15 % de Segelstein 1981 (25 °C; refractiveindex.info,
+    commit de preparar_indices_refraccion): 3,63e-4 y 1,91e-3. Hale y Querry interpolado daba 1,22e-4 y 5,7e-4."""
+    assert I.indice_agua(1.45, 298.15).imag == pytest.approx(3.63e-4, rel=0.15)
+    assert I.indice_agua(1.94, 298.15).imag == pytest.approx(1.91e-3, rel=0.15)
+    lam = np.array([0.7, 1.45, 1.94, 2.5])
+    assert np.array_equal(I.indice_agua(lam, 298.15), I.indice_agua(lam, 273.0))
+    # la costura de 2,6 µm a 25 °C (medida: 0,010 en n y 1,30 en k)
+    a, b = I.indice_agua(2.6 * (1 - 1e-9), I.T_HQ), I.indice_agua(2.6, I.T_HQ)
+    assert abs(a.real - b.real) < 0.012 and 1.0 < b.imag / a.imag < 1.35
 
 
 def test_fuera_de_los_datos_da_error():
@@ -160,3 +174,82 @@ def test_radio_efectivo_de_martin_con_las_constantes_del_ifs():
     assert O.radio_efectivo_um(0.3, True) == pytest.approx(6.92, abs=0.01)
     assert O.radio_efectivo_um(0.3, False, rwc_gm3=0.1) > O.radio_efectivo_um(0.3, False)
     assert O.radio_efectivo_um(1e-6, False) == O.RE_MIN_UM and O.radio_efectivo_um(50.0, False) == O.RE_MAX_UM
+
+
+# ------------------------------------------------------------------------------------- las bandas de la luz (4.7.0)
+def _tabla_luz():
+    return O.TablaGotas(os.path.join(os.path.dirname(os.path.abspath(O.__file__)), "datos", "optica_gotas_luz.npz"))
+
+
+def test_tabla_de_las_gotas_en_la_luz():
+    """datos/optica_gotas_luz.npz: las 14 bandas de la luz, valores fisicos, casi sin absorcion en el visible y mucha a
+    ~3 µm; por debajo de 0,667 µm, sin temperatura (T17)."""
+    import fase52_hitran as H
+    T = _tabla_luz()
+    assert T.bandas == [(float(a), float(b)) for a, b in H.BANDAS_LUZ]
+    assert T.beta.shape == (14, len(T.r_e), len(T.T))
+    assert np.all((T.omega > 0) & (T.omega < 1)) and np.all((T.g > 0.7) & (T.g < 1)) and np.all(T.beta > 0)
+    visible = T.bandas.index((16000.0, 22650.0))
+    assert np.all(1 - T.omega[visible] < 1e-5)
+    assert np.all(1 - T.omega[T.bandas.index((3250.0, 4000.0))] > 0.1)
+    for ib, (a, _) in enumerate(T.bandas):
+        assert np.array_equal(T.beta[ib, :, 0], T.beta[ib, :, -1]) == (a >= 1e4 / I.datos()["rowe_lam"][0])
+    # en el visible (gotas mucho mayores que la onda), mas radio: menos extincion por kg y mas absorcion
+    assert np.all(np.diff(T.beta[visible], axis=0) < 0) and np.all(np.diff(T.omega[visible], axis=0) < 0)
+
+
+def test_optica_de_la_luz_pesada_con_la_estrella():
+    """El peso es la luz integrada en cada tramo: si toda la luz esta en un tramo, el resultado es el de ese tramo; y con
+    otro escalonado de los radios da lo mismo (medido en la validacion, aqui en una banda barata)."""
+    B = np.arange(2600.0, 3251.0, 1.0)
+    S = np.where((B[:-1] >= 2600) & (B[:-1] < 2730), 1.0, 0.0)
+    a = O.optica_banda_luz(2600.0, 3250.0, 6.0, 273.0, B, S, n_nu=5, n_radios=400)
+    b = O.optica_banda_luz(2600.0, 2730.0, 6.0, 273.0, B, S, n_nu=1, n_radios=400)
+    assert np.allclose(a, b, rtol=1e-9)
+    c = O.optica_banda_luz(2600.0, 3250.0, 6.0, 273.0, B, np.ones(650))
+    d = O.optica_banda_luz(2600.0, 3250.0, 6.0, 273.0, B, np.ones(650), fase=0.5)
+    assert np.allclose(c, d, rtol=1e-3)
+    # frente al promedio de T18 del infrarrojo, con los mismos numeros de onda y muchos radios
+    e = O.optica_banda_agua(2600.0, 3250.0, 6.0, 273.0, peso=np.ones_like, n_nu=160, n_radios=2000)
+    assert np.allclose(c, e, rtol=1e-3)
+    with pytest.raises(ValueError):
+        O.optica_banda_luz(2500.0, 3250.0, 6.0, 273.0, B, S)
+
+
+def test_partes_de_cada_grupo():
+    """promedio_grupos: con gotas iguales en toda la banda, todas las partes son iguales; con una parte sola es el promedio de
+    T18; las partes van de menos a mas absorcion y juntas conservan la extincion y la absorcion del grupo."""
+    rng = np.random.default_rng(3)
+    W = rng.random((40, 3)) * (rng.random((40, 3)) > 0.3)
+    W[:, 2] = 0.0                                                     # un grupo sin luz: los valores de la banda
+    r = O.promedio_grupos(np.full(40, 150.0), np.full(40, 0.9), np.full(40, 0.85), W, 4)
+    assert r.shape == (3, 3, 4)
+    assert np.allclose(r, np.array([150.0, 0.1, 0.85])[:, None, None], rtol=1e-12)
+    b, w, g = 100 + 50 * rng.random(40), 0.6 + 0.4 * rng.random(40), 0.8 + 0.1 * rng.random(40)
+    una, cuatro = O.promedio_grupos(b, w, g, W, 1), O.promedio_grupos(b, w, g, W, 4)
+    p = W[:, 0]
+    assert una[0, 0, 0] == pytest.approx(np.sum(p * b) / p.sum(), rel=1e-12)
+    assert una[1, 0, 0] == pytest.approx(np.sum(p * b * (1 - w)) / np.sum(p * b), rel=1e-12)
+    assert una[2, 0, 0] == pytest.approx(np.sum(p * b * w * g) / np.sum(p * b * w), rel=1e-12)
+    p = W.sum(1)
+    assert una[0, 2, 0] == pytest.approx(np.sum(p * b) / p.sum(), rel=1e-12)
+    assert np.all(np.diff(cuatro[1], axis=1) > 0)
+    assert np.allclose(cuatro[0].mean(1), una[0, :, 0], rtol=1e-12)
+    assert np.allclose((cuatro[0] * cuatro[1]).mean(1), una[0, :, 0] * una[1, :, 0], rtol=1e-12)
+
+
+def test_tabla_de_las_gotas_por_grupo():
+    """datos/optica_gotas_luz_grupos.npz: juntando grupos y partes con su luz sale la tabla por banda (medido en todos los
+    nodos: beta, 0,014 %; beta (1 - omega), 0,2 % hasta 7700 cm^-1, 1,1 % hasta 12 850 y hasta 17 % por encima, donde las
+    gotas casi no absorben y las resonancias, con menos gotas calculadas, no convergen)."""
+    G = O.TablaGotas(os.path.join(os.path.dirname(os.path.abspath(O.__file__)), "datos", "optica_gotas_luz_grupos.npz"))
+    L = _tabla_luz()
+    assert G.bandas == L.bandas and np.array_equal(G.r_e, L.r_e) and np.array_equal(G.T, L.T)
+    assert G.beta.shape == L.beta.shape + (G.fraccion_estrella.shape[1], O.N_SUB)
+    b, w, g = G.propiedades(9.0, 280.0)
+    B, OM, _ = L.propiedades(9.0, 280.0)
+    p = G.fraccion_estrella[:, :, None] / O.N_SUB
+    assert np.allclose((p * b).sum((1, 2)), B, rtol=1e-3)
+    n = [i for i, x in enumerate(G.bandas) if x[1] <= 12850]
+    assert np.allclose((p * b * (1 - w)).sum((1, 2))[n], (B * (1 - OM))[n], rtol=5e-3)
+    assert np.all((w > 0) & (w < 1) & (g > 0.7) & (g < 1) & (b > 0))

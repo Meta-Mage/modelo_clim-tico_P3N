@@ -12,6 +12,10 @@
 #     clasico "a temperatura ambiente" del que parten esos trabajos; asi la temperatura se interpola entre 240 y
 #     298 K. Por debajo de 0,667 µm (donde el agua apenas absorbe), Hale y Querry, sin temperatura.
 #     Mas alla de 200 µm (fin de Hale y Querry), solo Rowe et al.: por encima de 273 K se usa la de 273 K.
+#     4.7.0: entre 0,667 y 2,6 µm, tampoco se usa el nodo de 298 K. La tabla de Hale y Querry tiene ahi un punto cada
+#     0,2 µm (de 1 a 2,6) y se salta las bandas del agua de 1,45 y 1,94 µm: interpolada da k 3-4 veces menor que Rowe et al.
+#     y que Segelstein 1981 (25 °C), que coinciden entre si (a 1,45 µm: 1,2e-4 frente a 3,8e-4 y 3,6e-4). En esas
+#     longitudes de onda el k de Rowe et al. es el mismo a sus cuatro temperaturas. El infrarrojo (> 3 µm) no cambia.
 #     Fuera de 240-298 K, el valor del extremo (el agua liquida no existe por debajo de ~235 K).
 #   - HIELO. Warren y Brandt 2008, a 266 K, sin dependencia con la temperatura (limitacion declarada ⚠️).
 #   - Interpolacion: lineal en log(lambda) para n y para log(k) (k cambia varios ordenes de magnitud), y lineal en T.
@@ -22,6 +26,7 @@ import numpy as np
 
 RUTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "indices_refraccion_agua_hielo.npz")
 T_HQ = 298.15                      # 25 °C
+LAM_HQ_FINA = 2.6                  # µm: de aqui en adelante la tabla de Hale y Querry va de 0,05 en 0,05 µm (o a 0,1)
 _DATOS = None
 
 
@@ -63,8 +68,8 @@ def indice_agua(lam_um, T):
     n = np.empty_like(lam)
     k = np.empty_like(lam)
     corto = lam < d["rowe_lam"][0]                             # solo Hale y Querry
-    medio = ~corto & (lam <= d["hq_lam"][-1])                   # Rowe (240-273 K) y Hale y Querry (298 K)
-    largo = lam > d["hq_lam"][-1]                               # solo Rowe
+    medio = (lam >= LAM_HQ_FINA) & (lam <= d["hq_lam"][-1])     # Rowe (240-273 K) y Hale y Querry (298 K)
+    largo = ~corto & ~medio                                     # solo Rowe: > 200 µm y 0,667-2,6 µm
     if corto.any():
         n[corto], k[corto] = _interp_log(lam[corto], d["hq_lam"], d["hq_n"], d["hq_k"])
     if medio.any() or largo.any():

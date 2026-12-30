@@ -274,6 +274,7 @@ Carlos delega las decisiones técnicas que no son de worldbuilding ni de princip
   - **Agua líquida:** Rowe, Fergoda y Neshyba 2020 (*J. Geophys. Res. Atmos.* 125, e2020JD032624 ✅: resumen leído el 13/10; índices a 240, 253, 263 y 273 K de 1 a 15 000 cm⁻¹, k de la literatura entre 238 y 298 K y n por Kramers-Kronig). Como nodo de 298 K, Hale y Querry 1973 (*Appl. Opt.* 12, 555 ⚠️), el dato clásico a 25 °C. La temperatura se interpola entre 240 y 298 K.
   - **Por qué con temperatura:** las nubes de agua subfundida son comunes y en el infrarrojo el índice cambia mucho. Medido en los datos: k a 12 µm vale 0,31 a 240 K y 0,20 a 298 K. Rowe et al. muestran que ignorarlo sesga los flujos de esas nubes (hacia arriba entre 250 y 580 cm⁻¹ y hacia abajo entre 710 y 940 cm⁻¹).
   - **Por qué Hale y Querry y no Segelstein 1981 a 298 K:** comparado con los datos de Rowe et al., Hale y Querry sigue su tendencia con la temperatura (por ejemplo, n a 10 µm: 1,202 a 253 K, 1,209 a 273 K y 1,218 a 298 K); Segelstein queda fuera de ella (1,193).
+  - **Corregido en la 4.7.0:** entre 0,667 y 2,6 µm no se usa el nodo de 298 K (ver abajo, «La óptica de las gotas en las 14 bandas de la luz»).
   - **Por debajo de 0,667 µm**, donde el agua casi no absorbe, solo Hale y Querry. **Por encima de 200 µm**, solo Rowe et al. (y por encima de 273 K, el valor de 273 K): ahí el salto llega a 0,13 en n, pero por debajo de 50 cm⁻¹ está menos del 0,1 % de la emisión térmica (medido).
   - **Hielo:** Warren y Brandt 2008 (*J. Geophys. Res.* 113, D14220), a 266 K, sin temperatura (limitación declarada ⚠️). Comprobado frente a la tabla impresa de los autores en 9 longitudes de onda: idéntico.
   - Interpolación lineal en log λ para n y log k, y lineal en la temperatura.
@@ -683,6 +684,83 @@ El criterio **SE CUMPLE** en estas tres columnas (W/m² y K/día, error completo
 - **Cálculo:** 10 h 11 min (mapas, 1 h 50 min; 3528 casillas, 8 h 21 min). Tablas en `~/Documentos/B3N/datos/tablas_k_4.5.0/luz`.
 - **Coste, medido:** `TablasLuz.flujos` tarda 203 ms por columna de 30 capas y ángulo, grupo a grupo en Python; el infrarrojo, 14 ms. Hay que acelerarla antes de conectarla.
 - **El perfil de Voigt (4.6.0):** lejos del centro, su serie asintótica (NIST DLMF 7.12.1); cerca, la serie racional de Weideman 1994 (*SIAM J. Numer. Anal.* 31, 1497) con 40 términos, cuya fórmula se ha leído ✅ en Al Azah y Chandler-Wilde (arXiv:2010.05659, ec. 79); el original no se ha leído. Comprobado contra scipy.
+
+**La óptica de las gotas en las 14 bandas de la luz: criterios, fijados el 30/12/2026 ANTES de medir** 🔶 (los propone Claude Code). Con los índices de T17 y el promedio de T18, pesado con el espectro de S3N integrado en cada tramo.
+- **Convergencia numérica** (números de onda por banda y radios por población), frente a un cálculo con muchos más puntos: β a menos del 0,1 %, 1 − ω a menos del 1 % y g a menos de 0,001, en las 14 bandas y con r_e = 4, 10 y 40 µm.
+- **La rejilla de la tabla** (radios efectivos y temperaturas), midiendo a mitad de camino entre nodos: la luz reflejada y la absorbida por una nube sola, sumando las 14 bandas, a menos del 0,1 % de la luz que llega, con 10, 50, 100 y 300 g/m² de agua y μ0 = 1, 0,5 y 0,25.
+- **El promedio de banda de T18** con nubes gruesas se mide frente al cálculo espectral, sin límite fijado: es para conocerlo.
+
+**RESULTADO (4.7.0, 30/12/2026, MEDIDO en el PC de Carlos con `validar_optica_gotas_luz.py`): los dos criterios SE CUMPLEN**, a la segunda. La tabla es `datos/optica_gotas_luz.npz` (14 bandas, 15 radios de 2 a 40 µm, 5 temperaturas).
+- **Convergencia:** peor β, 0,004 %; peor 1 − ω, 0,84 %; peor g, 3·10⁻⁵.
+- **Rejilla:** peor error de la nube, 0,043 % de la luz que llega.
+- **La primera tabla no cumplía** ninguno de los dos (1 − ω, 2,0 %; rejilla, 0,31 %). El límite no se ha tocado. Se corrigieron las causas:
+  - **1 − ω en el visible** (10⁻⁷–10⁻⁵) lo ponen en buena parte resonancias muy estrechas de la gota. Con los mismos radios en todos los números de onda, el error llegaba al 70 %. Ahora la rejilla de radios se desplaza en cada número de onda, y por encima de 16 000 cm⁻¹ hay 640 × 8400 gotas por casilla.
+  - **Un defecto de T17 por encima de 273 K.** Hale y Querry (nodo de 298 K) da un punto cada 0,2 µm entre 1 y 2,6 µm y se salta las bandas del agua de 1,45 y 1,94 µm.
+
+    | k a | Rowe et al., 273 K | Segelstein 1981, 25 °C | Hale y Querry, interpolado |
+    |---|---|---|---|
+    | 1,45 µm | 3,77·10⁻⁴ | 3,63·10⁻⁴ | 1,22·10⁻⁴ |
+    | 1,94 µm | 2,07·10⁻³ | 1,91·10⁻³ | 5,73·10⁻⁴ |
+
+    (Los tres, leídos de los archivos de refractiveindex.info, mismo commit ✅.) **T17, corregida:** entre 0,667 y 2,6 µm, solo Rowe et al., cuyo k es ahí el mismo a sus cuatro temperaturas. Limitación: en esas longitudes de onda no hay efecto de la temperatura. El infrarrojo térmico (> 3 µm) y su tabla no cambian.
+  - **Radios:** se añaden 2,5, 3,5 y 5 µm.
+- **T18 con nubes gruesas (nube sola, sin gases):** el promedio de banda exagera lo que absorbe la nube, hasta +1,8 % de la luz que llega (25 µm, 300 g/m²), y refleja de menos, hasta −1,2 %. Con los gases encima se mide abajo.
+- **Mie compilado (`_mie_nb`):** unas 85 veces más rápido, igual que el de Python al redondeo (2·10⁻¹⁵). Comprobado además con aritmética de 80 bits y ψ por recurrencia hacia abajo, hasta x = 7000: diferencia relativa ≤ 2·10⁻¹⁰ en Q_ext y ≤ 3·10⁻⁸ en la absorción.
+- **La luz de una columna (`fase52_onda_corta.columnas`):** las mismas ecuaciones, sumando capas y compiladas. `TablasLuz.flujos` pasa de ~200 ms a ~5 ms (30 capas, 409 grupos, un ángulo); diferencia máxima, 2·10⁻¹⁵. Evita además un caso singular de `columna` (ω = 1/4 con g = 0).
+
+**La luz con dispersión (Rayleigh y nubes): criterio, fijado el 30/12/2026 ANTES de medir** 🔶 (lo propone Claude Code). `herramientas/medir_dispersion_luz.py`: `TablasLuz` con las tablas terminadas frente al mismo dos flujos resuelto número de onda a número de onda. Lo que se mide es el error de los grupos y del promedio de banda de las gotas (T18); el del propio dos flujos es igual en los dos y no se ve aquí.
+- **Casos:** cielo despejado; nube baja de 100 g/m² (~850 hPa); nube baja gruesa de 300 g/m²; nube media de 50 g/m² (~500 hPa). Gotas de 10 µm, suelo con albedo 0,2, μ0 = 1, 0,5 y 0,25.
+- **Se cumple si** la luz que sube y la que baja difieren en menos de **2 W/m²** en todos los niveles, y el calentamiento cuadrático medio (hasta 4 hPa, sin contar las capas con nube) en menos de **0,10 K/día**. Es el mismo criterio que sin dispersión.
+- Lo que absorbe la nube se da aparte. Si algo no cumple, se dice sin retocar nada.
+
+- **Si no se cumple con nubes, regla fijada el 30/12/2026 ANTES de ver el resultado:** se miden, por este orden, (B) el mismo promedio de T18 en cada **grupo** de las tablas en lugar de en cada banda, con la luz de S3N que cae en cada grupo, y (C) lo mismo con el promedio «grueso» (la reflexión de una nube de espesor infinito, Edwards y Slingo 1996 ⚠️). Se propone la primera que cumpla; si ninguna cumple, se dice. No se ajusta ningún parámetro.
+
+**RESULTADO (30/12/2026, MEDIDO en el PC de Carlos, 14 bandas y tres columnas; referencia: 145 millones de números de onda, 1 h 55 min): con cielo despejado SE CUMPLE; con nubes, NO SE CUMPLE con ninguno de los tres promedios.** Peor error de flujo de las tres columnas y los tres ángulos (W/m²; límite, 2):
+
+| Promedio de las gotas | Despejado | Baja, 100 g/m² | Baja, 300 g/m² | Media, 50 g/m² |
+|---|---|---|---|---|
+| Por banda (T18) | 1,69 | 10,24 | 15,57 | 8,32 |
+| (B) por grupo, fino | 1,69 | 3,44 | 6,69 | 3,24 |
+| (C) por grupo, grueso | 1,69 | 1,26 | 1,32 | **3,12** |
+
+- El calentamiento fuera de la nube cumple siempre (peor, 0,028 K/día; límite, 0,10).
+- El promedio por banda exagera lo que absorbe la nube hasta en 19 W/m². El fino por grupo, hasta en 8,3; el grueso se queda corto hasta en 4,9.
+- **LECTURA:** dentro de un mismo grupo hay números de onda en los que el agua líquida absorbe mucho y otros en los que casi no absorbe (sobre todo en 6150–7700 cm⁻¹). Un solo valor no sirve a la vez para nubes finas y gruesas.
+
+**(D) Subgrupos de nube: regla fijada el 30/12/2026 ANTES de medirla** 🔶 (la propone Claude Code; se piensa después de ver B y C, y por eso se valida con casos nuevos). Cada grupo se parte en N partes con la misma luz, ordenando sus números de onda por lo que absorben las gotas (s² = (1 − ω)/(1 − ωg)). El gas es el mismo en todas; las gotas, el promedio fino de cada parte. No tiene parámetros que ajustar: solo N, y al crecer N debe converger.
+- **Exploración**, con los casos de arriba: N = 2, 3 y 4. Se elige el menor que cumpla.
+- **Validación**, con una referencia nueva que no se ha visto: gotas de 5 µm y 200 g/m² a ~850 hPa; gotas de 20 µm y 100 g/m² a ~700 hPa; dos nubes a la vez (10 µm: 100 g/m² a ~850 hPa y 50 g/m² a ~500 hPa); las tres con suelo de albedo 0,06 y los mismos μ0. Mismo criterio: 2 W/m² y 0,10 K/día.
+- Si no cumple en la validación, se dice.
+
+**RESULTADO de (D) (30/12/2026, MEDIDO en el PC de Carlos): SE CUMPLE, también en los casos nuevos.** Peor error de flujo de las tres columnas y los tres ángulos (W/m²; límite, 2):
+
+| Partes por grupo | Despejado | Baja, 100 | Baja, 300 | Media, 50 | *5 µm, 200* | *20 µm, 100* | *Dos nubes* |
+|---|---|---|---|---|---|---|---|
+| 1 (= B) | 1,69 | 3,44 | 6,69 | 3,24 | *5,99* | *3,43* | *5,27* |
+| 2 | 1,69 | 1,52 | 2,70 | 1,60 | *2,69* | *1,62* | *2,23* |
+| 3 | 1,69 | 1,14 | 1,91 | 1,37 | *1,97* | *1,34* | *1,63* |
+| 4 | 1,69 | 1,04 | 1,37 | 1,24 | *1,48* | *1,19* | *1,31* |
+| 8 | 1,69 | 1,04 | 1,01 | 1,11 | *1,13* | *1,05* | *1,04* |
+| **4, con la tabla definitiva** | **1,69** | **1,04** | **1,39** | **1,22** | ***1,51*** | ***1,25*** | ***1,30*** |
+
+(En cursiva, los casos de la validación.) El calentamiento fuera de la nube: peor, 0,021 K/día con la tabla definitiva (límite, 0,10). Al crecer N, el error de lo que absorbe la nube tiende a cero.
+- **Se usan 4 partes, no 3.** La regla daba 3, que cumple, pero con 0,03 W/m² de margen antes de interpolar en la tabla. Es un cambio hacia más precisión, no para poder cumplir.
+- **La referencia nueva** no usa todos los números de onda: uno de cada 101 por debajo de 7700 cm⁻¹, uno de cada 11 entre 7700 y 12 850 y todos por encima. Medido con los casos de antes frente a la referencia completa: ≤ 0,002 W/m² en cada banda. (Uno de cada 101 en todas daba 0,23 W/m² y se descartó.)
+- **La tabla** (`datos/optica_gotas_luz_grupos.npz`, `generar_optica_gotas.py --luz --grupos`, ~1 min): cada grupo de `tablas_k_4.5.0/luz` y sus 4 partes. **Solo vale para esas tablas:** guarda su reparto de la luz para comprobarlo. `validar_optica_gotas_grupos.py`, con el límite de la tabla por banda (0,1 % de la luz que llega): interpolación, 0,029 %; convergencia, 0,003 %.
+- **Limitación:** por encima de 7700 cm⁻¹, lo que absorben las gotas en esta tabla no está tan convergido como en la tabla por banda: difieren hasta el 1,1 % (8050–12 850 cm⁻¹), el 3,8 % (visible) y el 17 % (29 000–38 000). Ahí 1 − ω es minúsculo y en la luz de la columna no se nota (el 0,003 % de arriba).
+- **Coste, medido** (30 capas, un ángulo): 2,7 ms sin nubes y 4,9 ms con ellas.
+- **Lo que no se ha medido:** el error del propio dos flujos (frente a muchos ángulos), las nubes de hielo y las de cobertura parcial.
+
+**Gotas sobre tierra: la medida directa que faltaba (leída el 30/12/2026).** Cecchini et al. 2016 (*Atmos. Chem. Phys.* 16, 7029, tabla 2 ✅, PDF original): avión G-1 en la Amazonia en la estación húmeda (febrero–marzo de 2014), nubes de agua fuera de la contaminación de Manaos.
+
+| Altura en la nube (0 % = base, 100 % = 0 °C) | Limpias (gotas/cm³) | Dentro de la contaminación |
+|---|---|---|
+| 0–20 % | **127 ± 131** | 317 ± 190 |
+| 20–50 % | **81,6 ± 77,4** | 360 ± 276 |
+| 50–100 % | 7,64 ± 14,9 (ya llueven) | 191 ± 203 |
+
+- Núcleos de condensación en ese aire limpio: 107 cm⁻³ con el 0,23 % de sobresaturación y 148 cm⁻³ con el 0,5 % (§3 ✅).
+- **LECTURA:** apoya la propuesta 🔶 de **~100 gotas/cm³** sobre tierra (rango razonable, 80–130), frente a ~51 en el mar. Son cúmulos de una sola región y con mucha dispersión. **Sin aprobar: decide Carlos.**
 
 **Lo que queda pendiente de la 5.2, en orden:**
 - **El infrarrojo por bandas** con las tablas k y el dos flujos que ya tiene M3N (T5).

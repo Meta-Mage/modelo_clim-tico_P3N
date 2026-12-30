@@ -63,3 +63,24 @@ def test_referencia_reproducible():
     for ((n, k), x), ref in REFERENCIA.items():
         r = mp.efficiencies_mx(complex(n, -k), x)
         assert (r[0], r[1], r[3]) == pytest.approx(ref, rel=1e-9)
+
+
+# ------------------------------------------------------------------------------------------- compilado (4.7.0)
+@pytest.mark.skipif(not M.HAY_NUMBA, reason="sin numba")
+@pytest.mark.parametrize("m", [1.33 + 1e-9j, 1.32 + 1e-5j, 1.30 + 1e-3j, 1.29 + 0.047j, 1.4 + 0.35j, 1.5 + 0j])
+def test_compilado_igual_que_python(m):
+    """Los dos hacen las mismas cuentas: coinciden al redondeo (medido, 2e-15), de gotas diminutas a x = 7000."""
+    xs = np.array([1e-2, 0.3, 1.0, 7.7, 41.0, 333.0, 1234.5, 7000.0])
+    a, b = M.mie_varios(m, xs), np.array([M.mie_python(m, x) for x in xs])
+    assert np.allclose(a, b, rtol=1e-13, atol=1e-15)
+    assert M.mie(m, 0.0) == (0.0, 0.0, 0.0)
+
+
+# Referencia propia en precision extendida (80 bits), con psi_n por recurrencia hacia ABAJO (Miller) y mas terminos:
+# medido el 30/12/2026. (m, x) -> diferencia relativa maxima vista en Q_ext, 2e-10; en la absorcion, 3e-8.
+def test_absorcion_debil_en_gotas_grandes():
+    """Con k muy pequeño la absorcion es proporcional a k (fuera de resonancias): comprueba que la resta Q_ext - Q_sca
+    no pierde precision con x = 5000."""
+    x = 5000.0
+    a, b = (M.mie(complex(1.33, k), x) for k in (1e-10, 2e-10))
+    assert (b[0] - b[1]) / (a[0] - a[1]) == pytest.approx(2.0, rel=1e-3)

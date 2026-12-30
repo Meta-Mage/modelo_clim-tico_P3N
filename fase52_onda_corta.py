@@ -160,3 +160,90 @@ def columna(taus, omegas, gs, mu0, albedo_suelo=0.0, delta=True):
     return {"R": arriba[0] / llega, "T_dir": T_dir, "T_dif": T_total - T_dir, "A_capas": A_capas,
             "A_suelo": (1.0 - A_s) * T_total, "arriba": arriba / llega, "abajo_difuso": abajo / llega,
             "abajo_directo": directo / llega}
+
+
+# ------------------------------------------------------------------------------- muchas columnas, compilado (4.7.0)
+# Las MISMAS ecuaciones que columna(), resueltas sumando capas ("adding", exacto para dos flujos) en lugar de con el
+# sistema de 2N ecuaciones: de cada capa salen su reflexion y transmision difusas y lo que dispersa del haz; se juntan
+# desde el suelo hacia arriba y despues se recorren los flujos hacia abajo. Los autovectores se escriben como (1, G) y
+# (G, 1), con G = g2 / (g1 + k), que no se anulan nunca; los de columna(), (g2, g1 -+ k), se anulan si g2 = 0
+# (omega (4 - 3 g) = 1, por ejemplo omega = 1/4 con g = 0) y alli su sistema es singular.
+try:
+    from numba import njit
+except ImportError:
+    def njit(**_):
+        return lambda f: f
+
+
+@njit(cache=True, error_model="numpy")
+def _columnas(taus, omegas, gs, mu0, albedos, pesos, delta):
+    """Suma pesada de los flujos de cada columna (casos, capas): (arriba, abajo_difuso, abajo_directo) en los N+1
+    seminiveles, por unidad de luz que llega, y la directa de verdad (sin escalar) en el suelo."""
+    nc, n = taus.shape
+    arriba, abajo, directo = np.zeros(n + 1), np.zeros(n + 1), np.zeros(n + 1)
+    suelo_dir = 0.0
+    r, t, su, sd = np.empty(n), np.empty(n), np.empty(n), np.empty(n)
+    Rb, Sb, haz = np.empty(n + 1), np.empty(n + 1), np.empty(n + 1)
+    for c in range(nc):
+        if pesos[c] <= 0:
+            continue
+        techo = real = 0.0
+        haz[0] = mu0
+        for i in range(n):
+            tau, w, g = taus[c, i], omegas[c, i], gs[c, i]
+            real += tau
+            if delta:
+                f = g * g
+                tau, w, g = (1.0 - w * f) * tau, (1.0 - f) * w / (1.0 - w * f), g / (1.0 + g)
+            w = min(w, OMEGA_MAX)
+            g1 = (7.0 - w * (4.0 + 3.0 * g)) / 4.0
+            g2 = -(1.0 - w * (4.0 - 3.0 * g)) / 4.0
+            g3 = (2.0 - 3.0 * g * mu0) / 4.0
+            g4 = 1.0 - g3
+            k = math.sqrt(max(g1 * g1 - g2 * g2, 0.0))
+            m = mu0 * (1.0 + 2e-6) if abs(k * mu0 - 1.0) < 1e-6 else mu0
+            G = g2 / (g1 + k)
+            e = math.exp(-k * tau)
+            det = 1.0 - G * G * e * e
+            # luz difusa que entra por un lado: F-(0) = 1, F+(tau) = 0
+            r[i] = G * (1.0 - e * e) / det
+            t[i] = (1.0 - G * G) * e / det
+            # el haz: solucion particular cp exp(-t/m) y las dos condiciones sin luz difusa que entre
+            b0 = -w * g3 * math.exp(-techo / m)
+            b1 = w * g4 * math.exp(-techo / m)
+            a11, a22 = -1.0 / m - g1, -1.0 / m + g1
+            dd = a11 * a22 + g2 * g2
+            c0 = (b0 * a22 - g2 * b1) / dd
+            c1 = (a11 * b1 + g2 * b0) / dd
+            em = math.exp(-tau / m)
+            p, q = -c1, -c0 * em                          # G e A + B = p ;  A + G e B = q
+            A = (q - G * e * p) / det
+            Bc = (p - G * e * q) / det
+            su[i] = A * e + G * Bc + c0
+            sd[i] = G * A + Bc * e + c1 * em
+            techo += tau
+            haz[i + 1] = mu0 * math.exp(-techo / mu0)
+        Rb[n], Sb[n] = albedos[c], albedos[c] * haz[n]
+        for i in range(n - 1, -1, -1):
+            x = 1.0 / (1.0 - r[i] * Rb[i + 1])
+            Rb[i] = r[i] + t[i] * t[i] * Rb[i + 1] * x
+            Sb[i] = su[i] + t[i] * (Sb[i + 1] + Rb[i + 1] * x * (r[i] * Sb[i + 1] + sd[i]))
+        pe = pesos[c] / mu0
+        d = 0.0
+        arriba[0] += pe * Sb[0]
+        directo[0] += pe * haz[0]
+        for i in range(n):
+            d = (t[i] * d + r[i] * Sb[i + 1] + sd[i]) / (1.0 - r[i] * Rb[i + 1])
+            abajo[i + 1] += pe * d
+            arriba[i + 1] += pe * (Rb[i + 1] * d + Sb[i + 1])
+            directo[i + 1] += pe * haz[i + 1]
+        suelo_dir += pesos[c] * math.exp(-real / mu0)
+    return arriba, abajo, directo, suelo_dir
+
+
+def columnas(taus, omegas, gs, mu0, albedos, pesos, delta=True):
+    """Muchas columnas a la vez (casos, capas), cada una con su albedo del suelo y su peso; ver _columnas."""
+    taus = np.array(taus, dtype=float, order="C")          # copias: numba compilaria otra version con las de solo lectura
+    lleno = [np.array(np.broadcast_to(x, taus.shape), dtype=float, order="C") for x in (omegas, gs)]
+    uno = [np.array(np.broadcast_to(x, taus.shape[:1]), dtype=float) for x in (albedos, pesos)]
+    return _columnas(taus, *lleno, float(mu0), *uno, bool(delta))

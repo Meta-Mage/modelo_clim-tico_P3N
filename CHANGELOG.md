@@ -7,6 +7,29 @@ En cada entrada:
 - **Clima exportado** dice si cambia el clima que M3N exporta por defecto para H3N.
 - **Pruebas** es el número de pruebas automáticas que pasan; "no consta" si no está documentado.
 
+## [4.7.0] — 2026-12-30
+
+- Fase: 5.2 (radiación por bandas y nubes).
+- Clima exportado: no cambia (todo lo de la 5.2 sigue sin conectar).
+- Pruebas: 391 (20 nuevas).
+- MENOR (NOMENCLATURA §3): capacidad nueva, sin conectar.
+
+### Añadido
+- La óptica de las gotas de nube en las 14 bandas de la luz: `datos/optica_gotas_luz.npz` (por banda) y `datos/optica_gotas_luz_grupos.npz` (por grupo de las tablas de la luz, cada uno en 4 partes; `fase52_optica_nubes.promedio_grupos`). Se rehacen con `generar_optica_gotas.py --luz [--grupos]`.
+- `herramientas/validar_optica_gotas_luz.py` y `validar_optica_gotas_grupos.py`: comprueban esas tablas.
+- `herramientas/medir_dispersion_luz.py`: la luz con Rayleigh y nubes de agua frente al mismo dos flujos línea a línea.
+
+### Cambiado
+- `fase52_mie.py`, compilado con numba: unas 85 veces más rápido, con el mismo resultado (2e-15).
+- `fase52_onda_corta.columnas`: el dos flujos de todos los grupos a la vez, compilado. La luz de una columna pasa de ~200 ms a 2,7 ms (4,9 con nubes).
+- `TablasLuz.flujos` admite las gotas por grupo y parte.
+
+### Corregido
+- **Índice del agua (T17) por encima de 273 K:** entre 0,667 y 2,6 µm, Hale y Querry se salta las bandas de 1,45 y 1,94 µm (absorción 3–4 veces menor). Ahí se usan solo los datos de Rowe et al. La tabla del infrarrojo no cambia.
+
+### Medido (sin conectar nada)
+- **La luz con dispersión cumple el criterio** (2 W/m² y 0,10 K/día) con cielo despejado (peor, 1,69 W/m²) y con nubes de agua (peor, 1,51), también en tres casos nuevos. Con un solo valor por banda no cumplía (hasta 15,6 W/m²).
+
 ## [4.6.0] — 2026-12-30
 
 - Fase: 5.2 (radiación por bandas y nubes).

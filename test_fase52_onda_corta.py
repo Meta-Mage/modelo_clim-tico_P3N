@@ -142,3 +142,39 @@ def test_referencia_columna_reproducible():
         net = (dif + dirc) / mu0 - up
         assert up[0] == pytest.approx(R, abs=6e-5) and (dif[-1] + dirc[-1]) / mu0 == pytest.approx(T, abs=6e-5)
         assert np.allclose(net[:-1] - net[1:], A, atol=6e-5)
+
+
+# ------------------------------------------------------------------------------- muchas columnas compiladas (4.7.0)
+@pytest.mark.parametrize("mu0", [1.0, 0.5, 0.05])
+@pytest.mark.parametrize("delta", [True, False])
+def test_columnas_igual_que_columna(mu0, delta):
+    """Las mismas ecuaciones por otro camino (sumar capas): columna a columna, a menos de 1e-9 (medido, 1e-11), con
+    capas de casi transparentes a opacas y dispersion de nula a casi conservativa; y la energia se conserva."""
+    import fase52_onda_corta as OC
+    rng = np.random.default_rng(3)
+    nc, n = 60, 30
+    tau = 10 ** rng.uniform(-6, 1.5, (nc, n))
+    w = rng.uniform(0, 1, (nc, n))
+    w[::3] = 1 - 10 ** rng.uniform(-9, -2, (20, n))
+    w[1], w[2] = 0.0, 1.0
+    g = rng.uniform(0, 0.95, (nc, n))
+    alb, pesos = rng.uniform(0, 0.9, nc), rng.uniform(0, 1, nc)
+    pesos[4] = 0.0
+    suma = [0.0] * 4
+    for c in range(nc):
+        r = OC.columna(tau[c], w[c], g[c], mu0, alb[c], delta)
+        for i, x in enumerate((r["arriba"], r["abajo_difuso"], r["abajo_directo"], r["T_dir"])):
+            suma[i] = suma[i] + pesos[c] * np.asarray(x)
+        a = OC.columnas(tau[c:c + 1], w[c:c + 1], g[c:c + 1], mu0, alb[c], 1.0, delta)
+        for x, y in zip(a, (r["arriba"], r["abajo_difuso"], r["abajo_directo"], r["T_dir"])):
+            assert np.allclose(x, y, rtol=0, atol=1e-9)
+    for x, y in zip(OC.columnas(tau, w, g, mu0, alb, pesos, delta), suma):
+        assert np.allclose(x, y, rtol=0, atol=1e-8)
+
+
+def test_columnas_donde_columna_es_singular():
+    """Con omega = 1/4 y g = 0, g2 = 0 y los autovectores de columna() se anulan. columnas() da el valor de al lado."""
+    import fase52_onda_corta as OC
+    t = np.array([[0.3, 1.0, 2.0]])
+    a, b = (OC.columnas(t, w, 0.0, 0.6, 0.2, 1.0)[0] for w in (0.25, 0.25 + 1e-7))
+    assert np.all(np.isfinite(a)) and np.allclose(a, b, atol=1e-6)

@@ -1,6 +1,6 @@
 # Estado de M3N y siguientes pasos
 
-**Puesto al día: 30/12/2026** (con la 4.6.0 subida). **El siguiente paso exacto está al principio del §5.** Leer junto con `CLAUDE.md`.
+**Puesto al día: 30/12/2026** (con la 4.7.0). **El siguiente paso exacto está al principio del §5.** Leer junto con `CLAUDE.md`.
 Si algo de aquí contradice a un `DISENO_FASE_*.md` o al código, mandan ellos.
 **Convención:** ✅ comprobado (con dónde); ⚠️ sin comprobar; 🔶 propuesta de la IA pendiente de Carlos.
 
@@ -8,7 +8,7 @@ Si algo de aquí contradice a un `DISENO_FASE_*.md` o al código, mandan ellos.
 
 | Repo | Carpeta | Versión | Cómo se comprobó |
 |---|---|---|---|
-| M3N | `~/Documentos/B3N/github/M3N` | **4.6.0** | Pruebas pasadas en el PC con Claude Code (30/12) |
+| M3N | `~/Documentos/B3N/github/M3N` | **4.7.0** | Pruebas pasadas en el PC con Claude Code (30/12) |
 | H3N | `~/Documentos/B3N/github/H3N` | **v0.2.5** | Probada en Firefox con los climas reales (27/12) |
 | C3N | `~/Documentos/B3N/github/C3N` | v0.9.5 ⚠️ | El último dato es del 11/10; no se miró el 27/12 |
 
@@ -58,31 +58,28 @@ Orden acordado: 6.4 (4.0.0, hecha) → **5.2 (la siguiente)** → recalibrar S3N
 
 ## 5. Fase 5.2 (radiación por bandas y nubes)
 
-**EL SIGUIENTE PASO: la óptica de las gotas de nube en las 14 bandas de la luz** (no necesita ninguna decisión de Carlos).
-La del infrarrojo ya está (`herramientas/generar_optica_gotas.py`, `fase52_optica_nubes.TablaGotas`); falta la de la luz, con
-el espectro de S3N como peso (T18), que ya existe (`~/Documentos/B3N/datos/luz/espectro_s3n.npz`).
-1. Medir cuántos números de onda por banda y cuántos radios hacen falta. **Empezado el 30/12 y parado antes de dar
-   resultados**: el guion está en `outputs/grupos/conv_gotas_luz.py` (solo en el PC, fuera de git).
-2. `fase52_mie.mie` es Python puro, y en la luz las gotas son muy grandes frente a la onda: tardó más de lo previsto.
-   Conviene compilarla antes con numba y comprobar que da lo mismo que la versión actual.
-3. Añadir `--luz` al generador, calcular la tabla, probarla y anotarla en `DISENO_FASE_5.2.md` §7.
+**EL SIGUIENTE PASO necesita dos decisiones de Carlos** (1 y 2). Mientras tanto se puede adelantar la 3 con las nubes de agua
+sobre el mar y medir en el infrarrojo lo mismo que en la luz (4).
 
-**Después, en orden:**
-1. **Decisión de Carlos:** cuántas gotas por cm³ hay sobre tierra (propuesta 🔶 ~100; falta una medida directa, abajo).
+1. **Decisión de Carlos:** cuántas gotas por cm³ hay sobre tierra (propuesta 🔶 ~100; `DISENO_FASE_5.2.md` §7).
 2. **Decisión de Carlos:** la forma de los cristales de hielo, y descargar la base de datos (26,5 GB).
 3. Las nubes dentro del modelo: agua de nube, fracción y nubes convectivas (ya decididas el 13/10).
-4. Acelerar la radiación: una columna de 30 capas tarda 203 ms en la luz (por ángulo del sol) y 14 ms en el infrarrojo.
-5. Comprobar la luz con dispersión (Rayleigh y nubes): lo validado es solo la luz directa.
+4. El promedio por banda de las gotas en el **infrarrojo** con nubes gruesas: sin medir. En la luz fallaba (hasta 15,6 W/m²)
+   y se corrigió partiendo cada grupo en 4.
+5. ✅ **Hecho (4.7.0, 30/12):** la óptica de las gotas en la luz; la luz con Rayleigh y nubes de agua **CUMPLE** (peor, 1,69 W/m²
+   despejado y 1,51 con nubes; límite, 2); la luz de una columna, de ~200 ms a 2,7 ms (4,9 con nubes). El infrarrojo sigue
+   en 14 ms.
 6. Conectar la radiación al modelo, **solo si Carlos lo aprueba**; validar en modo Tierra con el criterio fijado antes.
 7. Recalibrar S3N y simular P3N (5.0.0). Tener en cuenta que los errores van siempre hacia el mismo lado: el infrarrojo que
    sale al espacio se queda corto en 0,3–1,5 W/m², y la luz directa que llega al suelo, en 0,2–1,6 W/m².
 
 **La condición de Carlos para conectar la radiación** (28/12: comprobarla con columnas distintas de las usadas para decidir)
-**se cumple desde el 30/12, con el aire sin nubes y la luz directa.** Las cifras, en los puntos 2 y 4 de la lista de abajo.
+**se cumple desde el 30/12, con el aire sin nubes** (infrarrojo y luz directa: puntos 2 y 4 de la lista de abajo) **y, en la
+luz, también con dispersión y nubes de agua** (4.7.0; tres columnas de aire, con tres casos de nubes nuevos).
 
-**Piezas hechas (3.21.0–4.6.0, sin conectar; detalle en `DISENO_FASE_5.2.md` §7 y CHANGELOG):** línea a línea propio desde
+**Piezas hechas (3.21.0–4.7.0, sin conectar; detalle en `DISENO_FASE_5.2.md` §7 y CHANGELOG):** línea a línea propio desde
 HITRAN; continuo MT_CKD 4.3; generador de tablas k con mapa espectral fijo (T9, medido) e infrarrojo por bandas
-(`TablasInfrarrojo`); Mie propio, índices de refracción (T17) y óptica de las gotas en el infrarrojo; Rayleigh (T22);
+(`TablasInfrarrojo`); Mie propio, índices de refracción (T17) y óptica de las gotas en el infrarrojo y en la luz; Rayleigh (T22);
 dos flujos de la luz; datos de la luz (PHOENIX, ozono de Serdyuchenko, colisiones de HITRAN2024); espectro de S3N y del
 Sol; tablas de la luz (T25) y `TablasLuz`; solapamiento de nubes y McICA (T23); radio efectivo (T24); ozono prescrito.
 
@@ -113,12 +110,11 @@ Sol; tablas de la luz (T25) y `TablasLuz`; solapamiento de nubes y McICA (T23); 
    (4.6.0, 30/12): sus tablas CUMPLEN** en siete columnas nuevas (peor, 1,55 W/m²) y en las diez de antes (1,57); solo luz
    directa, sin dispersión. Están en `~/Documentos/B3N/datos/tablas_k_4.5.0/luz`.
 5. Pendientes de investigación:
-   - gotas sobre tierra en aire preindustrial: **sin cerrar**; propuesta provisional ~100 cm⁻³ (Andreae 2009: en zonas
-     remotas, el doble de núcleos sobre tierra que sobre el mar), sin aprobar; falta una medida directa (Amazonia en
-     la estación húmeda ⚠️; el resumen de Hamilton et al. 2014, *PNAS*, no se pudo leer);
+   - gotas sobre tierra en aire preindustrial: propuesta 🔶 ~100 cm⁻³, **sin aprobar**. La medida directa que faltaba ya
+     está (Cecchini et al. 2016 ✅, Amazonia limpia: 127 ± 131 cerca de la base y 82 ± 77 en la zona media);
    - óptica del hielo: Bi y Yang 2017 (Zenodo `10.5281/zenodo.10807525`, CC BY 4.0, 26,5 GB): herramienta para extraer
      solo lo necesario y elegir forma de cristal (decisión de Carlos);
-   - la óptica de las gotas en las bandas de la luz; lo que falta por debajo de 213 nm (ozono de Hartley, O₂);
+   - lo que falta por debajo de 213 nm (ozono de Hartley, O₂);
      las tablas de la luz del modo Tierra.
 6. Carpetas de datos, en `~/Documentos/B3N/datos`: la buena es `tablas_k_4.5.0` (4,7 GB). `tablas_k` es la anterior; se conserva
    hasta que Carlos decida.
@@ -144,7 +140,7 @@ error «año de 270 días y meses de 22,5 días»; el año de P3N son 326,75 dí
 
 ```bash
 cd ~/Documentos/B3N/github/M3N && source venv/bin/activate     # siempre, antes de nada
-python -m pytest -q                                              # pruebas (~4 min; 368 pasan y 3 se saltan)
+python -m pytest -q                                              # pruebas (~4 min; 391 pasan y 3 se saltan)
 systemd-inhibit --what=idle:sleep --who=M3N --why="simulacion" python clima_dinamico.py --carpeta outputs/clima_dinamico/p3n_<version>
 python analizar_p3n.py --carpeta outputs/clima_dinamico/p3n_<version>
 ```

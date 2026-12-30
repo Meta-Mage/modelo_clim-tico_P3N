@@ -13,8 +13,8 @@
 # 689 ⚠️), pesado con la fuente de la banda S(nu): la luz de la estrella en la onda corta, Planck a la temperatura de
 # la nube en el infrarrojo:
 #     beta = Σ S beta(nu) / Σ S;   omega = Σ S beta omega / Σ S beta;   g = Σ S beta omega g / Σ S beta omega.
-# Es exacto en el limite de capa fina; para nubes gruesas el error de cualquier promedio de banda se medira en la
-# validacion (§4) frente al calculo espectral, no se supone.
+# Es exacto en el limite de capa fina. Con nubes gruesas, en la LUZ, un solo valor por banda da hasta 15,6 W/m^2 de error
+# (medido, 4.7.0): ahi se usa cada grupo de las tablas en N_SUB partes (promedio_grupos). En el infrarrojo, sin medir.
 
 import numpy as np
 
@@ -61,8 +61,76 @@ def optica_banda_agua(nu1, nu2, r_e_um, T, peso=None, n_nu=20, v_e=0.1, n_radios
     return beta, omega, gg
 
 
+# 4.7.0: las bandas de la LUZ. El peso es la luz de la estrella INTEGRADA en cada tramo de numero de onda. Donde el agua
+# casi no absorbe (visible y ultravioleta), 1 - omega (1e-7 a 1e-5) lo ponen en buena parte resonancias muy estrechas de
+# la gota; con los mismos radios en todos los numeros de onda no converge (errores de hasta el 70 %, medido). Por eso la
+# rejilla de radios se desplaza en cada numero de onda una fraccion distinta de su paso (sucesion de la razon aurea).
+R_MAX_LUZ = 3.5              # en r_e: con v_e = 0,1, mas alla queda 2e-7 de la seccion geometrica de la poblacion
+AUREA = (5 ** 0.5 - 1) / 2
+
+
+def puntos_luz(banda):
+    """(numeros de onda, radios) para que beta, 1 - omega y g converjan (medido; DISENO_FASE_5.2.md §7)."""
+    nu1, nu2 = banda
+    if nu1 >= 16000:                      # 1 - omega ~ 1e-6: solo aqui hacen falta tantas gotas
+        return 640, 8400
+    if nu1 >= 12850:
+        return 640, 2100
+    return (320, 1050) if nu1 >= 8050 else (160, 520)
+
+
+def optica_banda_luz(nu1, nu2, r_e_um, T, nu_bordes, S, n_nu=None, n_radios=None, v_e=0.1, fase=0.0):
+    """(beta, omega, g) de la banda con el promedio de T18, pesado con el espectro de la estrella (S: luz por cm^-1 en los
+    tramos de nu_bordes, de preparar_espectro_s3n). fase (0 a 1): otro escalonado, para medir la convergencia."""
+    n0, r0 = puntos_luz((nu1, nu2))
+    n_nu, n_radios = n_nu or n0, n_radios or r0
+    if nu1 < nu_bordes[0] or nu2 > nu_bordes[-1]:
+        raise ValueError("la banda se sale del espectro de la estrella")
+    acum = np.concatenate([[0.0], np.cumsum(S * np.diff(nu_bordes))])
+    w = np.diff(np.interp(np.linspace(nu1, nu2, n_nu + 1), nu_bordes, acum))
+    nu = puntos_banda(nu1, nu2, n_nu)
+    m = IND.indice_agua(1e4 / nu, T)
+    dr = R_MAX_LUZ * r_e_um / n_radios
+    ext = absor = sca_g = 0.0
+    for i in range(n_nu):
+        r = (np.arange(n_radios) + (fase + i * AUREA) % 1.0) * dr
+        area = r ** 2 * MIE.distribucion_gamma(r, r_e_um, v_e)
+        area = area / area.sum()
+        q = MIE.mie_varios(m[i], 2.0 * np.pi * r * nu[i] * 1e-4)
+        ext += w[i] * np.sum(area * q[:, 0])
+        absor += w[i] * np.sum(area * (q[:, 0] - q[:, 1]))
+        sca_g += w[i] * np.sum(area * q[:, 1] * q[:, 2])
+    beta = 3.0 * ext / w.sum() / (4.0 * RHO_AGUA * r_e_um * 1e-6)
+    return beta, 1.0 - absor / ext, sca_g / (ext - absor)
+
+
+N_SUB = 4                    # partes de cada grupo de las tablas de la luz (medido; DISENO_FASE_5.2.md §7, D)
+
+
+def promedio_grupos(beta, omega, g, W, n_sub=N_SUB):
+    """(beta, 1 - omega, g), cada uno (grupos, n_sub), de las gotas en una banda, a partir de sus tramos de numero de onda
+    (beta, omega, g: (tramos,)). W (tramos, grupos): luz de la estrella de cada tramo que cae en cada grupo.
+    Cada grupo se parte en n_sub partes con la misma luz, ordenando los tramos por lo que absorben las gotas,
+    (1 - omega) / (1 - omega g); en cada parte, el promedio fino de T18. Asi una nube gruesa y una fina valen a la vez: un
+    solo valor por grupo mezcla numeros de onda donde el agua absorbe mucho y otros donde casi no absorbe.
+    Un grupo sin luz lleva los valores de la banda (no pesa)."""
+    W = np.asarray(W, dtype=float)
+    W = np.where(W.sum(0) > 0, W, W.sum(1, keepdims=True))
+    o = np.argsort((1.0 - omega) / (1.0 - omega * g), kind="stable")
+    c = np.vstack([np.zeros(W.shape[1]), np.cumsum(W[o], axis=0)])
+    c /= c[-1]
+    V = np.stack([np.diff(np.clip(c, m / n_sub, (m + 1) / n_sub), axis=0) for m in range(n_sub)], axis=-1)
+    V *= n_sub                                                 # (tramos ordenados, grupos, partes): suma 1 en tramos
+
+    def media(x):
+        return np.tensordot(V, x[o], (0, 0))
+    b, ba, bw = media(beta), media(beta * (1.0 - omega)), media(beta * omega)
+    return np.array([b, ba / b, media(beta * omega * g) / bw])
+
+
 class TablaGotas:
-    """La tabla de herramientas/generar_optica_gotas.py (datos/optica_gotas_infrarrojo.npz) y su interpolacion:
+    """La tabla de herramientas/generar_optica_gotas.py (datos/optica_gotas_infrarrojo.npz; para la luz, optica_gotas_luz.npz,
+    por banda, y optica_gotas_luz_grupos.npz, por grupo de las tablas de la luz y sus N_SUB partes) y su interpolacion:
     lineal en ln r_e y en T, de beta * r_e (casi constante: Q_ext / rho es lo que varia), de omega y de g. Fuera de la
     rejilla, el extremo (limitacion: por debajo de 2 µm o por encima de 40 µm de radio efectivo)."""
 
@@ -70,7 +138,9 @@ class TablaGotas:
         import os
         ruta = ruta or os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "optica_gotas_infrarrojo.npz")
         with np.load(ruta) as d:
-            self.beta, self.omega, self.g = d["beta_m2_kg"], d["omega"], d["g"]
+            self.beta, self.g = d["beta_m2_kg"].astype(float), d["g"].astype(float)      # (bandas, r_e, T[, grupos, partes])
+            self.omega = d["omega"] if "omega" in d else 1.0 - d["coalbedo"].astype(float)
+            self.fraccion_estrella = d["fraccion_estrella"] if "fraccion_estrella" in d else None
             self.r_e, self.T = d["r_e_um"], d["T_K"]
             self.bandas = [tuple(b) for b in d["bandas"]]
 
@@ -81,7 +151,7 @@ class TablaGotas:
         return i, (x - nodos[i]) / (nodos[i + 1] - nodos[i])
 
     def propiedades(self, r_e_um, T):
-        """(beta m^2/kg, omega, g), cada uno (bandas,), para un radio efectivo y una temperatura."""
+        """(beta m^2/kg, omega, g), cada uno (bandas,) o (bandas, grupos, partes), para un radio efectivo y una temperatura."""
         ir, fr = self._peso(np.log(r_e_um), np.log(self.r_e))
         it, ft = self._peso(T, self.T)
         r_eff = float(np.clip(r_e_um, self.r_e[0], self.r_e[-1]))
@@ -89,7 +159,7 @@ class TablaGotas:
         def bil(a):
             return ((1 - fr) * (1 - ft) * a[:, ir, it] + fr * (1 - ft) * a[:, ir + 1, it]
                     + (1 - fr) * ft * a[:, ir, it + 1] + fr * ft * a[:, ir + 1, it + 1])
-        br = bil(self.beta * self.r_e[None, :, None])
+        br = bil(self.beta * self.r_e.reshape((-1,) + (1,) * (self.beta.ndim - 2)))
         return br / r_eff, bil(self.omega), bil(self.g)
 
 

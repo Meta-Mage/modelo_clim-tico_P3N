@@ -5,12 +5,12 @@
 #   - gases: espesor optico = suma de los gases (u k), igual que en el infrarrojo (fase52_infrarrojo.TablasInfrarrojo);
 #   - aire: dispersion de Rayleigh, seccion del grupo (media pesada con la luz de S3N, en mapas_luz.npz) por la columna
 #     de aire de la capa (omega = 1, g = 0);
-#   - nubes (opcional): espesor, omega y g de cada capa y banda, ya dentro de la nube (la cobertura parcial se trata
+#   - nubes (opcional): espesor, omega y g de cada capa y banda (o tambien de cada grupo y parte), ya dentro de la nube (la cobertura parcial se trata
 #     fuera, con subcolumnas: fase52_nubes_solape);
 #   - se juntan como se juntan las mezclas: tau = tau_gas + tau_ray + tau_nube; omega = (tau_ray + omega_n tau_nube) /
 #     tau; g = omega_n g_n tau_nube / (tau_ray + omega_n tau_nube);
-#   - la columna con los dos flujos de fase52_onda_corta.columna (exacto para las ecuaciones de dos flujos, con
-#     escalado delta).
+#   - la columna con los dos flujos de fase52_onda_corta.columnas (exacto para las ecuaciones de dos flujos, con
+#     escalado delta; 4.7.0: compilado, todos los grupos a la vez; antes, columna() grupo a grupo).
 # El resultado de cada grupo pesa su fraccion de la luz de la estrella (fraccion de la banda por fraccion del grupo en
 # la banda). Las 14 bandas cubren casi toda la luz de S3N; lo poco que queda fuera (< 0,2 µm y > 12,2 µm, medido en
 # preparar_espectro_s3n) se reparte en proporcion (los pesos se normalizan a 1) para que la energia que llega sea la
@@ -40,7 +40,9 @@ class TablasLuz(F.TablasInfrarrojo):
         self._cargar_tablas(carpeta, gases, interpolacion)
 
     def opticas(self, p_hPa, T, u, vmr_h2o, n_aire, nubes=None, rayleigh=True):
-        """(tau, omega, g), cada uno (bandas, grupos, capas). nubes: None o (tau, omega, g) cada uno (bandas, capas)."""
+        """(tau, omega, g), cada uno (bandas, grupos, capas). nubes: None o (tau, omega, g), cada uno (bandas, capas),
+        (bandas, grupos, capas) o (bandas, grupos, partes, capas): con partes (fase52_optica_nubes.promedio_grupos), la
+        salida lleva grupos * partes en lugar de grupos, y cada parte tiene la misma luz y el gas de su grupo."""
         tg = self.espesores(p_hPa, T, u, vmr_h2o)
         tg = np.broadcast_to(tg, (len(self.bandas), self.pesos.shape[1], len(np.atleast_1d(p_hPa)))) \
             if np.ndim(tg) else np.zeros((len(self.bandas), self.pesos.shape[1], len(np.atleast_1d(p_hPa))))
@@ -48,7 +50,12 @@ class TablasLuz(F.TablasInfrarrojo):
         if nubes is None:
             tc = wc = gc = np.zeros((len(self.bandas), 1, tg.shape[2]))
         else:
-            tc, wc, gc = (np.asarray(x, dtype=float)[:, None, :] for x in nubes)
+            nubes = [np.asarray(x, dtype=float) for x in nubes]
+            if nubes[0].ndim == 4:
+                n_sub = nubes[0].shape[2]
+                tg, tr = np.repeat(tg, n_sub, axis=1), np.repeat(tr, n_sub, axis=1)
+                nubes = [x.reshape(tg.shape) for x in nubes]
+            tc, wc, gc = (x[:, None, :] if x.ndim == 2 else x for x in nubes)
         tau = tg + tr + tc
         disp = tr + wc * tc
         omega = np.where(tau > 0, disp / np.maximum(tau, 1e-300), 0.0)
@@ -63,19 +70,12 @@ class TablasLuz(F.TablasInfrarrojo):
         tau, omega, g = self.opticas(p_hPa, T, u, vmr_h2o, n_aire, nubes, rayleigh)
         alb = np.broadcast_to(np.asarray(albedo_suelo, dtype=float), (len(self.bandas),))
         n = tau.shape[2]
-        out = {"R": 0.0, "A_capas": np.zeros(n), "A_suelo": 0.0, "abajo_suelo": 0.0, "directa_suelo": 0.0,
-               "arriba": np.zeros(n + 1), "abajo": np.zeros(n + 1)}
-        for ib in range(len(self.bandas)):
-            for j in range(tau.shape[1]):
-                w = self.peso_luz[ib, j]
-                if w <= 0:
-                    continue
-                r = OC.columna(tau[ib, j], omega[ib, j], g[ib, j], mu0, float(alb[ib]), delta)
-                out["R"] += w * r["R"]
-                out["A_capas"] += w * np.asarray(r["A_capas"])
-                out["A_suelo"] += w * r["A_suelo"]
-                out["abajo_suelo"] += w * (r["T_dir"] + r["T_dif"])
-                out["directa_suelo"] += w * r["T_dir"]
-                out["arriba"] += w * np.asarray(r["arriba"])
-                out["abajo"] += w * (np.asarray(r["abajo_difuso"]) + np.asarray(r["abajo_directo"]))
-        return out
+        n_sub = tau.shape[1] // self.peso_luz.shape[1]                   # partes de cada grupo (1 sin ellas)
+        w = np.repeat(self.peso_luz / n_sub, n_sub, axis=1).ravel()
+        s = w > 0
+        plano = [x.reshape(-1, n)[s] for x in (tau, omega, g)]
+        arriba, difusa, directa, suelo_dir = OC.columnas(*plano, mu0, np.repeat(alb, tau.shape[1])[s], w[s], delta)
+        abajo = difusa + directa
+        neto = abajo - arriba
+        return {"R": arriba[0], "A_capas": neto[:-1] - neto[1:], "A_suelo": neto[-1], "abajo_suelo": abajo[-1],
+                "directa_suelo": suelo_dir, "arriba": arriba, "abajo": abajo}
