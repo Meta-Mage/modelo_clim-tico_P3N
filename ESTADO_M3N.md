@@ -1,10 +1,10 @@
 # Estado de M3N y siguientes pasos
 
-**Puesto al día: 28/12/2026** (traspaso de la conversación de claude.ai a Claude Code). Leer junto con `CLAUDE.md`.
+**Puesto al día: 30/12/2026** (con la 4.6.0 subida). **El siguiente paso exacto está al principio del §5.** Leer junto con `CLAUDE.md`.
 Si algo de aquí contradice a un `DISENO_FASE_*.md` o al código, mandan ellos.
 **Convención:** ✅ comprobado (con dónde); ⚠️ sin comprobar; 🔶 propuesta de la IA pendiente de Carlos.
 
-## 1. Versiones (comprobadas el 27/12/2026)
+## 1. Versiones (M3N, comprobada el 30/12/2026; H3N y C3N, el 27/12)
 
 | Repo | Carpeta | Versión | Cómo se comprobó |
 |---|---|---|---|
@@ -58,7 +58,29 @@ Orden acordado: 6.4 (4.0.0, hecha) → **5.2 (la siguiente)** → recalibrar S3N
 
 ## 5. Fase 5.2 (radiación por bandas y nubes)
 
-**Hecho (3.21.0–3.25.0, sin conectar; detalle en `DISENO_FASE_5.2.md` §7 y CHANGELOG):** línea a línea propio desde
+**EL SIGUIENTE PASO: la óptica de las gotas de nube en las 14 bandas de la luz** (no necesita ninguna decisión de Carlos).
+La del infrarrojo ya está (`herramientas/generar_optica_gotas.py`, `fase52_optica_nubes.TablaGotas`); falta la de la luz, con
+el espectro de S3N como peso (T18), que ya existe (`~/Documentos/B3N/datos/luz/espectro_s3n.npz`).
+1. Medir cuántos números de onda por banda y cuántos radios hacen falta. **Empezado el 30/12 y parado antes de dar
+   resultados**: el guion está en `outputs/grupos/conv_gotas_luz.py` (solo en el PC, fuera de git).
+2. `fase52_mie.mie` es Python puro, y en la luz las gotas son muy grandes frente a la onda: tardó más de lo previsto.
+   Conviene compilarla antes con numba y comprobar que da lo mismo que la versión actual.
+3. Añadir `--luz` al generador, calcular la tabla, probarla y anotarla en `DISENO_FASE_5.2.md` §7.
+
+**Después, en orden:**
+1. **Decisión de Carlos:** cuántas gotas por cm³ hay sobre tierra (propuesta 🔶 ~100; falta una medida directa, abajo).
+2. **Decisión de Carlos:** la forma de los cristales de hielo, y descargar la base de datos (26,5 GB).
+3. Las nubes dentro del modelo: agua de nube, fracción y nubes convectivas (ya decididas el 13/10).
+4. Acelerar la radiación: una columna de 30 capas tarda 203 ms en la luz (por ángulo del sol) y 14 ms en el infrarrojo.
+5. Comprobar la luz con dispersión (Rayleigh y nubes): lo validado es solo la luz directa.
+6. Conectar la radiación al modelo, **solo si Carlos lo aprueba**; validar en modo Tierra con el criterio fijado antes.
+7. Recalibrar S3N y simular P3N (5.0.0). Tener en cuenta que los errores van siempre hacia el mismo lado: el infrarrojo que
+   sale al espacio se queda corto en 0,3–1,5 W/m², y la luz directa que llega al suelo, en 0,2–1,6 W/m².
+
+**La condición de Carlos para conectar la radiación** (28/12: comprobarla con columnas distintas de las usadas para decidir)
+**se cumple desde el 30/12, con el aire sin nubes y la luz directa.** Las cifras, en los puntos 2 y 4 de la lista de abajo.
+
+**Piezas hechas (3.21.0–4.6.0, sin conectar; detalle en `DISENO_FASE_5.2.md` §7 y CHANGELOG):** línea a línea propio desde
 HITRAN; continuo MT_CKD 4.3; generador de tablas k con mapa espectral fijo (T9, medido) e infrarrojo por bandas
 (`TablasInfrarrojo`); Mie propio, índices de refracción (T17) y óptica de las gotas en el infrarrojo; Rayleigh (T22);
 dos flujos de la luz; datos de la luz (PHOENIX, ozono de Serdyuchenko, colisiones de HITRAN2024); espectro de S3N y del
@@ -72,14 +94,14 @@ Sol; tablas de la luz (T25) y `TablasLuz`; solapamiento de nubes y McICA (T23); 
   relativa; nubes convectivas a partir de la lluvia convectiva.
 - La decisión 8 (cuánto tiempo de cálculo se acepta) se toma cuando haya algo conectado que medir.
 
-**Siguientes pasos, en orden (casi todos son cálculos largos en el PC, por las noches):**
+**Lo hecho desde el 27/12 y lo pendiente de investigar, con detalle:**
 1. ✅ La prueba de las tablas del infrarrojo (27/12, `DISENO_FASE_5.2.md` §7) y el generador compilado (4.1.0). El
    cálculo completo **terminó el 28/12** (8 h 49 min; 2880 casillas): `~/Documentos/B3N/datos/tablas_k`. La
    prueba del 13/10 está apartada en `~/Documentos/B3N/datos/tablas_k_prueba_3.23.0`: Carlos puede borrarla.
 2. ✅ El error real de T9 con las líneas de verdad (27/12, `herramientas/medir_metodo_k.py`; `DISENO_FASE_5.2.md` §7):
    cumple el criterio fijado antes. ✅ Las tablas terminadas, validadas (28/12, `validar_tablas_ir.py`): cumplen con dos
    cambios aprobados por Carlos (4.3.0): vapor interpolado en línea recta (T21) y dos ángulos en lugar del 1,66 (T19).
-   ⚠️ **La comprobación con siete columnas nuevas (condición de Carlos para conectar la radiación) NO SE CUMPLE**
+   La primera comprobación con otras siete columnas, con 256 grupos, no se cumplió
    (28/12): seis cumplen y la del suelo más caliente (335 K) llega a 2,58 W/m² con un límite de 2; casi todo es del
    mapa de 16 grupos (T9). Sin retocar nada. **Carlos aprobó (28/12) medir cómo mejorar el reparto en grupos**. Medido (29/12,
    `herramientas/medir_grupos.py`): con 352 grupos en lugar de 256 baja a 1,45 W/m². **Aprobado por
@@ -98,9 +120,8 @@ Sol; tablas de la luz (T25) y `TablasLuz`; solapamiento de nubes y McICA (T23); 
      solo lo necesario y elegir forma de cristal (decisión de Carlos);
    - la óptica de las gotas en las bandas de la luz; lo que falta por debajo de 213 nm (ozono de Hartley, O₂);
      las tablas de la luz del modo Tierra.
-6. Las nubes dentro del modelo; acoplar la radiación nueva y **acelerarla** (hoy `TablasLuz` resuelve grupo a grupo en
-   Python: demasiado lento para todo el planeta); validar en modo Tierra con el criterio fijado antes; recalibrar S3N
-   (5.0.0).
+6. Carpetas de datos, en `~/Documentos/B3N/datos`: la buena es `tablas_k_4.5.0` (4,7 GB). `tablas_k` es la anterior; se conserva
+   hasta que Carlos decida.
 
 ## 6. Fase 7 (biomas), adelantado el 15/10
 
@@ -123,7 +144,7 @@ error «año de 270 días y meses de 22,5 días»; el año de P3N son 326,75 dí
 
 ```bash
 cd ~/Documentos/B3N/github/M3N && source venv/bin/activate     # siempre, antes de nada
-python -m pytest -q                                              # pruebas (~4 min)
+python -m pytest -q                                              # pruebas (~4 min; 368 pasan y 3 se saltan)
 systemd-inhibit --what=idle:sleep --who=M3N --why="simulacion" python clima_dinamico.py --carpeta outputs/clima_dinamico/p3n_<version>
 python analizar_p3n.py --carpeta outputs/clima_dinamico/p3n_<version>
 ```
