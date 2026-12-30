@@ -14,7 +14,8 @@
 # la nube en el infrarrojo:
 #     beta = Σ S beta(nu) / Σ S;   omega = Σ S beta omega / Σ S beta;   g = Σ S beta omega g / Σ S beta omega.
 # Es exacto en el limite de capa fina. Con nubes gruesas, en la LUZ, un solo valor por banda da hasta 15,6 W/m^2 de error
-# (medido, 4.7.0): ahi se usa cada grupo de las tablas en N_SUB partes (promedio_grupos). En el infrarrojo, sin medir.
+# (medido, 4.7.0): ahi se usa cada grupo de las tablas en N_SUB partes (promedio_grupos). En el infrarrojo
+# basta un valor por banda (medido, 4.8.0).
 
 import numpy as np
 

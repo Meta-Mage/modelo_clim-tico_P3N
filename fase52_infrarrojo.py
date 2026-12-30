@@ -309,10 +309,14 @@ class TablasInfrarrojo:
         T = np.atleast_1d(np.asarray(T, dtype=float))
         return np.array([np.interp(T, self.T_fr, self.fr[ib, j]) for j in range(self.fr.shape[1])])
 
-    def flujos(self, p_hPa, T, Th, Ts, u, vmr_h2o, emisividad=1.0, angulos=ANGULOS):
+    def flujos(self, p_hPa, T, Th, Ts, u, vmr_h2o, emisividad=1.0, angulos=ANGULOS, tau_nube=None):
         """Flujos de infrarrojo (U, D) en los seminiveles (W/m^2), suma de las bandas de las tablas (T19: dos angulos).
-        Th: temperatura en los seminiveles (la de abajo, la del aire en superficie); Ts: la del suelo."""
+        Th: temperatura en los seminiveles (la de abajo, la del aire en superficie); Ts: la del suelo. tau_nube (4.8.0):
+        None o (bandas, capas), lo que absorben las nubes, beta (1 - omega) por su agua (fase52_optica_nubes.TablaGotas; un
+        valor por banda basta, medido: DISENO_FASE_5.2.md §7). Sin dispersion y con la capa cubierta del todo."""
         tau = self.espesores(p_hPa, T, u, vmr_h2o)
+        if tau_nube is not None:
+            tau = tau + np.asarray(tau_nube, dtype=float)[:, None, :]
         Bh = planck_banda(self.bandas, Th) if len(self.bandas) == 16 else \
             np.array([planck_integral(a, b, Th) for a, b in self.bandas])
         Bs = planck_banda(self.bandas, Ts) if len(self.bandas) == 16 else \

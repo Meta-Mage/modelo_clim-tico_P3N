@@ -8,7 +8,7 @@ Desarrollado por Carlos (Meta-Mage) y Ozan. Forma parte del ecosistema técnico 
 - **C3N**: el editor de mapas (app web local), en su propio repositorio.
 - **H3N**: el espacio de trabajo que une los dos, en su propio repositorio.
 
-**Versión actual: `4.7.0`** (diciembre de 2026). Versiones con [SemVer](https://semver.org/lang/es/) y fases con numeración jerárquica: la norma está en `NOMENCLATURA.md` y la historia en `CHANGELOG.md`.
+**Versión actual: `4.8.0`** (diciembre de 2026). Versiones con [SemVer](https://semver.org/lang/es/) y fases con numeración jerárquica: la norma está en `NOMENCLATURA.md` y la historia en `CHANGELOG.md`.
 
 El **clima oficial**, el que se exporta para H3N, es desde la 4.0.0 la climatología de 30 años con el **núcleo dinámico propio** (`clima_dinamico.py`; criterio y cifras en `CRITERIO_4.0.0_P3N.md`). Es **provisional**: no tiene nubes (Fase 5.2), corrientes (6.5) ni arrastre de ondas de gravedad (6.6). El modelo de 2 capas (fases 0–4) sigue disponible como **vista rápida** (`exportar_clima.py --dos-capas`), y es el que usan por defecto las demás herramientas. `clima_dinamico.py` enciende sobre él:
 - la atmósfera de 20 capas (Fase 2.3, interruptor I10);

@@ -751,6 +751,31 @@ El criterio **SE CUMPLE** en estas tres columnas (W/m² y K/día, error completo
 - **Coste, medido** (30 capas, un ángulo): 2,7 ms sin nubes y 4,9 ms con ellas.
 - **Lo que no se ha medido:** el error del propio dos flujos (frente a muchos ángulos), las nubes de hielo y las de cobertura parcial.
 
+**Las nubes de agua en el infrarrojo: criterio, fijado el 30/12/2026 ANTES de medir** 🔶 (lo propone Claude Code). `herramientas/medir_nubes_ir.py`: las tablas de 352 grupos con los dos ángulos de T19 frente al línea a línea con 4 ángulos. La nube solo absorbe y emite, con espesor β(1 − ω): la dispersión en el infrarrojo no se mide aquí.
+- **Casos de exploración**, gotas de 10 µm: 20 y 100 g/m² a ~850 hPa; 10 y 30 g/m² a ~500 hPa. Se incluyen nubes finas porque con más de unos 50 g/m² la nube ya es casi un cuerpo negro y el promedio importa poco.
+- **Casos de validación**, que no se miran hasta haber elegido: gotas de 5 µm y 10 g/m² a ~700 hPa; gotas de 20 µm y 40 g/m² a ~600 hPa; dos nubes a la vez (10 µm: 20 g/m² a ~850 hPa y 10 g/m² a ~500 hPa).
+- **Se cumple si**, en las tres columnas, los flujos difieren en menos de **2 W/m²** en todos los niveles y el calentamiento cuadrático medio (hasta 4 hPa, sin las capas con nube) en menos de **0,15 K/día**: el criterio de T9.
+- **Regla:** se prueban, por este orden, el promedio por banda (T18), por grupo, y por grupo en 2 y en 4 partes. Se propone el primero que cumpla en la exploración y se comprueba en la validación. No se ajusta ningún parámetro.
+- La referencia usa una muestra de los números de onda; su error se mide sin nubes, frente a la referencia completa de `medir_metodo_k.py`.
+
+**RESULTADO (4.8.0, 30/12/2026, MEDIDO en el PC de Carlos, 3,5 min): SE CUMPLE con el promedio por banda (T18), en la exploración y en la validación.** Peor de las tres columnas (límites: 2 W/m² y 0,15 K/día):
+
+| Caso | Peor flujo (W/m²) | Calentamiento (K/día) | Error de lo que gana la nube (W/m²) |
+|---|---|---|---|
+| Despejado | 1,02 | 0,030 | — |
+| Baja, 20 g/m² | 0,80 | 0,031 | +0,86 |
+| Baja, 100 g/m² | 0,80 | 0,032 | +0,84 |
+| Media, 10 g/m² | 0,65 | 0,028 | +0,62 |
+| Media, 30 g/m² | 0,57 | 0,029 | +0,37 |
+| *Validación: 5 µm, 10 g/m²* | *1,00* | *0,027* | *−0,63* |
+| *Validación: 20 µm, 40 g/m²* | *0,58* | *0,030* | *+0,50* |
+| *Validación: dos nubes* | *0,53* | *0,028* | *+0,59* |
+
+- **Por grupo o por partes casi no mejora** (media de 10 g/m²: de 0,65 a 0,49; las demás, menos de 0,1 de diferencia): no hace falta. En la luz sí hacía falta.
+- **La muestra** (uno de cada 101 números de onda) mete 0,03 W/m², medido sin nubes; sin nubes salen los mismos errores que ya daba `validar_tablas_ir.py`.
+- **En las tablas:** `TablasInfrarrojo.flujos(tau_nube=...)`, el espesor β(1 − ω) de cada banda y capa. Sin él, el resultado es idéntico bit a bit.
+- **Lo que no se ha medido:** la dispersión del infrarrojo en las gotas (aquí la nube solo absorbe y emite, también en la referencia), el hielo y las nubes de cobertura parcial.
+
 **Gotas sobre tierra: la medida directa que faltaba (leída el 30/12/2026).** Cecchini et al. 2016 (*Atmos. Chem. Phys.* 16, 7029, tabla 2 ✅, PDF original): avión G-1 en la Amazonia en la estación húmeda (febrero–marzo de 2014), nubes de agua fuera de la contaminación de Manaos.
 
 | Altura en la nube (0 % = base, 100 % = 0 °C) | Limpias (gotas/cm³) | Dentro de la contaminación |

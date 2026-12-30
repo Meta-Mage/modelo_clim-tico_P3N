@@ -7,6 +7,20 @@ En cada entrada:
 - **Clima exportado** dice si cambia el clima que M3N exporta por defecto para H3N.
 - **Pruebas** es el número de pruebas automáticas que pasan; "no consta" si no está documentado.
 
+## [4.8.0] — 2026-12-30
+
+- Fase: 5.2 (radiación por bandas y nubes).
+- Clima exportado: no cambia (todo lo de la 5.2 sigue sin conectar).
+- Pruebas: 393 (2 nuevas).
+- MENOR (NOMENCLATURA §3): capacidad nueva, sin conectar.
+
+### Añadido
+- Nubes de agua en el infrarrojo por bandas: `TablasInfrarrojo.flujos(tau_nube=...)`. La nube absorbe y emite, sin dispersión.
+- `herramientas/medir_nubes_ir.py`: las tablas del infrarrojo con nubes de agua frente a línea a línea.
+
+### Medido (sin conectar nada)
+- **Las nubes de agua en el infrarrojo cumplen el criterio** (2 W/m² y 0,15 K/día) con un valor por banda: peor, 1,00 W/m² y 0,032 K/día, con tres casos de validación aparte.
+
 ## [4.7.0] — 2026-12-30
 
 - Fase: 5.2 (radiación por bandas y nubes).
