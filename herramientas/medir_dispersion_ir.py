@@ -12,7 +12,6 @@ import numpy as np
 AQUI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [AQUI, os.path.join(AQUI, "herramientas")]
 import fase52_infrarrojo as F  # noqa: E402
-import fase52_optica_nubes as O  # noqa: E402
 import fase52_referencia as R  # noqa: E402
 import medir_nubes_ir as M  # noqa: E402
 
@@ -109,10 +108,11 @@ def main():
     datos = os.path.expanduser("~/Documentos/B3N/datos")
     ap = argparse.ArgumentParser(description="La dispersion del infrarrojo en las gotas de nube (Fase 5.2)")
     ap.add_argument("--tablas", default=os.path.join(datos, "tablas_k_4.5.0"))
-    ap.add_argument("--salida", default=os.path.join("outputs", "nubes_ir"), help="la de medir_nubes_ir.py")
+    ap.add_argument("--salida", default=None, help="la de medir_nubes_ir.py")
     ap.add_argument("--juego", choices=M.JUEGOS, default="base")
     a = ap.parse_args()
-    TI, tab, cols = F.TablasInfrarrojo(a.tablas), O.TablaGotas(), M.columnas()
+    a.salida = a.salida or os.path.join("outputs", "nubes_ir" + ("_hielo" if a.juego == "hielo" else ""))
+    TI, tab, cols = F.TablasInfrarrojo(a.tablas), M.tabla(a.juego), M.columnas()
     ref = [np.load(M.fichero(a, ib)) for ib in range(16)]
     print(f"{'columna':10s}{'caso':11s}| efecto: al espacio, al suelo, peor | error total sin tratarla: peor, dQ | con Chou: peor, dQ | dos flujos con dispersion | "
           "conv.")
@@ -127,7 +127,7 @@ def main():
             conv = np.abs(con_dispersion(gas, ext, om, g, Bh, Bs, w, n_ang=12, n_sub=60)
                           - con_dispersion(gas, ext * (1 - om), 0 * om, g, Bh, Bs, w, n_ang=12) - con + sin).max()
             efecto = con - sin
-            verdad = sum(d[nc][list(M.CASOS).index(caso)] for d in ref) + efecto
+            verdad = sum(d[nc][list(M.casos_de(a.juego)).index(caso)] for d in ref) + efecto
             capas = [M.D.capa_nube(col, p) for p, _, _ in nubes]
             ok = (np.asarray(col["pm"]) >= M.MK.P_CALENTAMIENTO) & ~np.isin(np.arange(len(col["pm"])), capas)
             fila = []

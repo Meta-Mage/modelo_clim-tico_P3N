@@ -2,7 +2,7 @@
 # linea a linea con 4 angulos. La nube solo absorbe y emite: espesor beta (1 - omega) por su agua (sin dispersion). Criterio
 # y casos, fijados antes de medir, en DISENO_FASE_5.2.md §7. Diagnostico: no cambia nada del modelo.
 #
-# Uso: python herramientas/medir_nubes_ir.py [--salto K] [--bandas ...] [--hilos N] [--juego base|validacion]
+# Uso: python herramientas/medir_nubes_ir.py [--salto K] [--bandas ...] [--hilos N] [--juego base|validacion|hielo]
 # La referencia usa uno de cada K numeros de onda de los mapas; el informe da su error, medido sin nubes frente a la
 # referencia completa de medir_metodo_k.py (--completa). Se puede cortar y relanzar (guarda cada banda).
 
@@ -30,6 +30,18 @@ JUEGOS = {"base": {"despejado": (), "baja_20": ((850.0, 0.020, 10.0),), "baja_10
           "validacion": {"r5_10": ((700.0, 0.010, 5.0),), "r20_40": ((600.0, 0.040, 20.0),),
                          "dos_nubes": ((850.0, 0.020, 10.0), (500.0, 0.010, 10.0))}}
 CASOS = {k: v for j in JUEGOS.values() for k, v in j.items()}
+HIELO = dict([("hielo_fina", ((250.0, 0.010, 20.0),)), ("hielo_media", ((250.0, 0.030, 30.0),)),
+                 ("hielo_gruesa", ((300.0, 0.150, 40.0),)), ("hielo_dos", ((250.0, 0.030, 25.0), (450.0, 0.080, 50.0)))])
+JUEGOS["hielo"] = {"despejado": (), **HIELO}
+
+
+def casos_de(juego):
+    """Los casos que se calculan juntos (y su orden en los archivos): los de agua o los de hielo."""
+    return JUEGOS["hielo"] if juego == "hielo" else CASOS
+
+
+def tabla(juego):
+    return O.TablaGotas(os.path.join(AQUI, "datos", "optica_hielo_infrarrojo.npz") if juego == "hielo" else None)
 TRAMOS, TROZO = 160, 10000
 
 
@@ -37,21 +49,23 @@ def columnas():
     return {nc: R.columna(30, Ts=T) for nc, T in R.COLUMNAS.items()}
 
 
-def nubes_de(cols):
+def nubes_de(cols, juego="base"):
     """Las (temperatura, radio) de todas las nubes."""
-    return sorted({(float(c["Tm"][D.capa_nube(c, p)]), r) for c in cols.values() for x in CASOS.values() for p, _, r in x})
+    return sorted({(float(c["Tm"][D.capa_nube(c, p)]), r) for c in cols.values() for x in casos_de(juego).values() for p, _, r in x})
 
 
 def gotas(args):
     """(tramos, 3): beta, omega y g en cada tramo de la banda."""
-    ib, T, r_e = args
+    ib, T, r_e, juego = args
     nu = O.puntos_banda(*H.BANDAS_IR[ib], TRAMOS)
-    return args, np.array([O.optica_monocromatica_agua(x, r_e, T) for x in nu])
+    if juego == "hielo":
+        return args[:3], np.array(O.Hielo().propiedades(nu, r_e)).T
+    return args[:3], np.array([O.optica_monocromatica_agua(x, r_e, T) for x in nu])
 
 
 def trozo(args):
     """Un tramo: (2, casos o 1, 2, niveles) por columna: con 4 angulos, y sin nubes con el factor 1,66 (para la muestra)."""
-    ib, hitran, nu, dnu, lineas, cols, got = args
+    ib, hitran, nu, dnu, lineas, cols, got, juego = args
     a, b = H.BANDAS_IR[ib]
     j = np.clip(((nu - a) / (b - a) * TRAMOS).astype(int), 0, TRAMOS - 1)
     sal = {}
@@ -67,7 +81,7 @@ def trozo(args):
             return np.pi * F.C1 * nu[:, None] ** 3 / np.expm1(F.C2 * nu[:, None] / np.atleast_1d(T)[None, :])
         Bh, Bs = B(col["Th"]), B(col["Ts"])[:, 0]
         con = []
-        for nubes in CASOS.values():
+        for nubes in casos_de(juego).values():
             t = tau.copy()
             for p, lwp, r in nubes:
                 c = D.capa_nube(col, p)
@@ -86,7 +100,7 @@ def tareas(a, bandas, cols, got):
         g_ib = {(T, r): v for (i, T, r), v in got.items() if i == ib}
         for i in range(0, len(nu), TROZO):
             s = slice(i, i + TROZO)
-            yield ib, a.hitran, nu[s], dnu[s], {g: MP._lineas_cerca(par, nu[s][0], nu[s][-1]) for g, par in lineas.items()}, cols, g_ib
+            yield ib, a.hitran, nu[s], dnu[s], {g: MP._lineas_cerca(par, nu[s][0], nu[s][-1]) for g, par in lineas.items()}, cols, g_ib, a.juego
 
 
 def flujos_tablas(TI, col, nubes, espesor, ib):
@@ -116,7 +130,7 @@ def informe(a, TI, cols, espesor, juego):
     for nc, col in cols.items():
         r = np.array([d[nc] for d in ref])                                               # (bandas, casos, 2, niveles)
         for caso, nubes in JUEGOS[juego].items():
-            rb = r[:, list(CASOS).index(caso)]
+            rb = r[:, list(casos_de(juego)).index(caso)]
             d = np.array([flujos_tablas(TI, col, nubes, espesor, ib) for ib in range(16)]) - rb
             e, s = d.sum(0), rb.sum(0)
             de_q, nube = F.calentamiento(*e), F.calentamiento(*s)
@@ -142,18 +156,19 @@ def main():
     ap.add_argument("--hitran", default=os.path.join(datos, "hitran"))
     ap.add_argument("--tablas", default=os.path.join(datos, "tablas_k_4.5.0"))
     ap.add_argument("--completa", default=os.path.join("outputs", "metodo_k"))
-    ap.add_argument("--salida", default=os.path.join("outputs", "nubes_ir"))
+    ap.add_argument("--salida", default=None, help="por defecto, outputs/nubes_ir (o nubes_ir_hielo)")
     ap.add_argument("--bandas", type=int, nargs="*", default=list(range(16)))
     ap.add_argument("--salto", type=int, default=101)
     ap.add_argument("--juego", choices=JUEGOS, default="base")
     ap.add_argument("--hilos", type=int, default=10)
     a = ap.parse_args()
+    a.salida = a.salida or os.path.join("outputs", "nubes_ir" + ("_hielo" if a.juego == "hielo" else ""))
     os.makedirs(a.salida, exist_ok=True)
     cols, t0 = columnas(), time.time()
     faltan = [ib for ib in a.bandas if not os.path.exists(fichero(a, ib))]
     if faltan:
         with mp.get_context("spawn").Pool(a.hilos) as pool:
-            got = dict(pool.imap_unordered(gotas, [(ib, *k) for ib in faltan for k in nubes_de(cols)], chunksize=2))
+            got = dict(pool.imap_unordered(gotas, [(ib, *k, a.juego) for ib in faltan for k in nubes_de(cols, a.juego)], chunksize=2))
             res = {}
             for ib, sal in pool.imap_unordered(trozo, tareas(a, faltan, cols, got)):
                 x = res.setdefault(ib, {nc: [0.0, 0.0] for nc in cols})
@@ -171,7 +186,7 @@ def main():
         pb = np.abs(e).max((1, 2))
         print(f"Error de la muestra, {nc}: {np.abs(e.sum(0)).max():.4f} W/m2 (sumando el peor de cada banda, {pb.sum():.4f}; "
               f"bandas: {' '.join(f'{x:.4f}' for x in pb)})")
-    tab = O.TablaGotas()
+    tab = tabla(a.juego)
 
     def por_banda(ib, T, r):
         b, w, _ = tab.propiedades(r, T)

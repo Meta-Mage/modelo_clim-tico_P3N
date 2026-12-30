@@ -164,6 +164,34 @@ class TablaGotas:
         return br / r_eff, bil(self.omega), bil(self.g)
 
 
+# ---------------------------------------------------------------------------------------------------- hielo (4.10.0)
+class Hielo:
+    """Los cristales de hielo: mezcla de 9 formas muy rugosas de Baum et al. 2014, en el archivo de ecRad (datos/hielo_ecrad,
+    Apache 2.0; aprobado por Carlos el 30/12/2026). Un dato, como HITRAN. No depende de la temperatura."""
+
+    def __init__(self, ruta=None):
+        import os
+
+        from scipy.io import netcdf_file
+        ruta = ruta or os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "hielo_ecrad",
+                                    "baum-general-habit-mixture_ice_scattering.nc")
+        with netcdf_file(ruta, mmap=False) as f:
+            v = {k: np.array(x[...], dtype=float) for k, x in f.variables.items()}
+        o = np.argsort(v["wavenumber"])
+        self.nu, self.r_e = v["wavenumber"][o], v["effective_radius"] * 1e6
+        self.beta, self.omega, self.g = (v[k][:, o] for k in ("mass_extinction_coefficient", "single_scattering_albedo",
+                                                              "asymmetry_factor"))
+
+    def propiedades(self, nu, r_e_um):
+        """(beta m^2/kg, omega, g) en cada numero de onda: lineal en el (beta r_e, como TablaGotas) y en el radio; fuera de los
+        datos (menos de 101 cm^-1, menos de 5 µm o mas de 60 µm), el extremo."""
+        r = float(np.clip(r_e_um, self.r_e[0], self.r_e[-1]))
+        i = int(np.clip(np.searchsorted(self.r_e, r) - 1, 0, len(self.r_e) - 2))
+        f = (r - self.r_e[i]) / (self.r_e[i + 1] - self.r_e[i])
+        x = [np.interp(nu, self.nu, (1 - f) * a[i] + f * a[i + 1]) for a in (self.beta * self.r_e[:, None], self.omega, self.g)]
+        return x[0] / r, x[1], x[2]
+
+
 # ------------------------------------------------------------------------------------------- radio efectivo (T24)
 # T24 (provisional): el radio efectivo de las gotas segun Martin, Johnson y Spice 1994 (J. Atmos. Sci. 51, 1823 ✅t:
 # r_e = (3 LWC / (4 pi rho_w N k))^(1/3), con k = (r_vol/r_e)^3), con las constantes que usa el IFS del ECMWF
@@ -203,3 +231,19 @@ def radio_efectivo_um(lwc_gm3, tierra, rwc_gm3=0.0, ccn=None, n_gotas=None):
     r3 = 3.0 * (lwc + rwc) / (4.0 * np.pi * N * k)          # g/m^3 y cm^-3 con rho_w = 1e6 g/m^3: en (100 µm)^3
     re = wood * 100.0 * np.cbrt(np.maximum(r3, 0.0))
     return np.clip(np.where(r3 > 1e-30, re, RE_MIN_UM), RE_MIN_UM, RE_MAX_UM)
+
+
+# T24, hielo (4.10.0; aprobado por Carlos el 30/12/2026): Sun y Rikus 1999, corregida por Sun 2001 ⚠️, con las constantes de ecRad
+# (ifs/ice_effective_radius.F90 y yoerad.F90, Apache 2.0, leidos el 30/12/2026 ✅). El IFS usa ademas un diametro minimo de
+# 20 + 40 cos(latitud) µm: aqui NO, solo el de 20 µm, porque la latitud no es una causa fisica y en P3N no vale suponerla.
+# El maximo son los 60 µm de los datos del hielo (la formula puede dar hasta ~100): limitacion.
+RE2DE_HIELO = 0.64952
+RE_MIN_HIELO_UM, RE_MAX_HIELO_UM = 20.0 * RE2DE_HIELO, 60.0
+
+
+def radio_efectivo_hielo_um(iwc_gm3, T):
+    """Radio efectivo (µm) de los cristales con iwc g/m^3 de hielo (dentro de la nube) a T kelvin."""
+    q = np.maximum(np.asarray(iwc_gm3, dtype=float), 0.0)
+    T = np.asarray(T, dtype=float)
+    d = (1.2351 + 0.0105 * (T - 273.15)) * (45.8966 * q ** 0.2214 + 0.7957 * q ** 0.2535 * (T - 83.15))
+    return np.clip(d * RE2DE_HIELO, RE_MIN_HIELO_UM, RE_MAX_HIELO_UM)

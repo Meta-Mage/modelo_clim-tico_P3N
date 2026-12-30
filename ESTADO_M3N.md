@@ -1,6 +1,6 @@
 # Estado de M3N y siguientes pasos
 
-**Puesto al día: 30/12/2026** (con la 4.9.0). **El siguiente paso exacto está al principio del §5.** Leer junto con `CLAUDE.md`.
+**Puesto al día: 30/12/2026** (con la 4.10.0). **El siguiente paso exacto está al principio del §5.** Leer junto con `CLAUDE.md`.
 Si algo de aquí contradice a un `DISENO_FASE_*.md` o al código, mandan ellos.
 **Convención:** ✅ comprobado (con dónde); ⚠️ sin comprobar; 🔶 propuesta de la IA pendiente de Carlos.
 
@@ -8,7 +8,7 @@ Si algo de aquí contradice a un `DISENO_FASE_*.md` o al código, mandan ellos.
 
 | Repo | Carpeta | Versión | Cómo se comprobó |
 |---|---|---|---|
-| M3N | `~/Documentos/B3N/github/M3N` | **4.9.0** | Pruebas pasadas en el PC con Claude Code (30/12) |
+| M3N | `~/Documentos/B3N/github/M3N` | **4.10.0** | Pruebas pasadas en el PC con Claude Code (30/12) |
 | H3N | `~/Documentos/B3N/github/H3N` | **v0.2.5** | Probada en Firefox con los climas reales (27/12) |
 | C3N | `~/Documentos/B3N/github/C3N` | v0.9.5 ⚠️ | El último dato es del 11/10; no se miró el 27/12 |
 
@@ -58,10 +58,11 @@ Orden acordado: 6.4 (4.0.0, hecha) → **5.2 (la siguiente)** → recalibrar S3N
 
 ## 5. Fase 5.2 (radiación por bandas y nubes)
 
-**EL SIGUIENTE PASO necesita una decisión de Carlos** (2). Mientras tanto se puede adelantar la 3 con las nubes de agua.
+**EL SIGUIENTE PASO: las nubes dentro del modelo** (3).
 
 1. ✅ **Decidido por Carlos (30/12):** 100 gotas por cm³ sobre tierra en P3N; sensibilidad con 80 y 130 (`DISENO_FASE_5.2.md` §7).
-2. **Decisión de Carlos:** la forma de los cristales de hielo, y descargar la base de datos (26,5 GB).
+2. ✅ **Hecho (4.10.0, 30/12):** la óptica del hielo, **CUMPLE** (peor, 1,59 W/m² en la luz y 0,97 en el infrarrojo). Cristal y
+   tamaño aprobados por Carlos. Ya no hace falta descargar los 26,5 GB. Detalle justo debajo.
 3. Las nubes dentro del modelo: agua de nube, fracción y nubes convectivas (ya decididas el 13/10).
 4. ✅ Las nubes de agua en el **infrarrojo** (4.8.0–4.9.0, 30/12) **CUMPLEN** con un valor por banda y con dispersión (peor,
    1,61 W/m²). Sin la dispersión el error llegaba a 6,3: hay que usar siempre `retro_nube`.
@@ -72,11 +73,28 @@ Orden acordado: 6.4 (4.0.0, hecha) → **5.2 (la siguiente)** → recalibrar S3N
 7. Recalibrar S3N y simular P3N (5.0.0). Tener en cuenta que los errores van siempre hacia el mismo lado: el infrarrojo que
    sale al espacio se queda corto en 0,3–1,6 W/m², y la luz directa que llega al suelo, en 0,2–1,6 W/m².
 
+### El hielo (4.10.0)
+
+**Aprobado por Carlos el 30/12/2026:**
+- ✅ **La forma del cristal: la mezcla de 9 formas muy rugosas** (Baum et al. 2014 ⚠️), del archivo de 128 KB de ecRad (commit
+  `9b938af`, Apache 2.0). Por qué: de las tres comparadas es la única hecha a partir de medidas de campañas en nubes reales
+  (las otras son columnas hexagonales idealizadas, rugosa y lisa, de la parametrización de Fu), y es rugosa.
+  Cubre de 0,2 a 99 µm y radios de 5 a 60 µm. Límite: son cristales de la Tierra.
+- ✅ **El tamaño del cristal: Sun 2001 ⚠️** (constantes leídas en ecRad ✅) **sin su mínimo por latitud.** El IFS pone un diámetro
+  mínimo de 20 + 40·cos(latitud) µm; aquí, 20 µm fijos (radio de 13 µm) en todas partes, porque la latitud no es una causa física y en P3N no
+  vale suponerla. El máximo es 60 µm de radio, por los datos.
+
+**Límites que hay que recordar:**
+- **El tope de 60 µm.** La fórmula da hasta ~100 en nubes cálidas y densas. Se probaron cuatro formas de extender los datos y ninguna
+  cumplió el criterio fijado antes (2 W/m²), así que no se extiende. Error de cortar: hasta 17,5 W/m² con cristales de 75 µm y
+  37,5 con 100. Al meter las nubes en el modelo hay que contar cuántas veces se llega al tope.
+- **La forma** cambia el efecto neto bajo la nube entre −4,9 y +7,7 W/m² (`medir_forma_hielo.py`; pide los archivos de Fu, de ecRad).
+
 **La condición de Carlos para conectar la radiación** (28/12: comprobarla con columnas distintas de las usadas para decidir)
 **se cumple desde el 30/12, con el aire sin nubes** (infrarrojo y luz directa: puntos 2 y 4 de la lista de abajo) **y, en la
 luz, también con dispersión y nubes de agua** (4.7.0; tres columnas de aire, con tres casos de nubes nuevos).
 
-**Piezas hechas (3.21.0–4.9.0, sin conectar; detalle en `DISENO_FASE_5.2.md` §7 y CHANGELOG):** línea a línea propio desde
+**Piezas hechas (3.21.0–4.10.0, sin conectar; detalle en `DISENO_FASE_5.2.md` §7 y CHANGELOG):** línea a línea propio desde
 HITRAN; continuo MT_CKD 4.3; generador de tablas k con mapa espectral fijo (T9, medido) e infrarrojo por bandas
 (`TablasInfrarrojo`); Mie propio, índices de refracción (T17) y óptica de las gotas en el infrarrojo y en la luz; Rayleigh (T22);
 dos flujos de la luz; datos de la luz (PHOENIX, ozono de Serdyuchenko, colisiones de HITRAN2024); espectro de S3N y del
@@ -111,8 +129,7 @@ Sol; tablas de la luz (T25) y `TablasLuz`; solapamiento de nubes y McICA (T23); 
 5. Pendientes de investigación:
    - gotas sobre tierra en aire preindustrial: 100 cm⁻³, **aprobado (30/12)**. La medida directa que faltaba ya
      está (Cecchini et al. 2016 ✅, Amazonia limpia: 127 ± 131 cerca de la base y 82 ± 77 en la zona media);
-   - óptica del hielo: Bi y Yang 2017 (Zenodo `10.5281/zenodo.10807525`, CC BY 4.0, 26,5 GB): herramienta para extraer
-     solo lo necesario y elegir forma de cristal (decisión de Carlos);
+   - óptica del hielo: ver «El hielo (4.10.0)», arriba (la base de Bi y Yang 2017, de 26,5 GB, ya no hace falta);
    - lo que falta por debajo de 213 nm (ozono de Hartley, O₂);
      las tablas de la luz del modo Tierra.
 6. Carpetas de datos, en `~/Documentos/B3N/datos`: la buena es `tablas_k_4.5.0` (4,7 GB). `tablas_k` es la anterior; se conserva
@@ -139,7 +156,7 @@ error «año de 270 días y meses de 22,5 días»; el año de P3N son 326,75 dí
 
 ```bash
 cd ~/Documentos/B3N/github/M3N && source venv/bin/activate     # siempre, antes de nada
-python -m pytest -q                                              # pruebas (~4 min; 399 pasan y 3 se saltan)
+python -m pytest -q                                              # pruebas (~4 min; 403 pasan y 3 se saltan)
 systemd-inhibit --what=idle:sleep --who=M3N --why="simulacion" python clima_dinamico.py --carpeta outputs/clima_dinamico/p3n_<version>
 python analizar_p3n.py --carpeta outputs/clima_dinamico/p3n_<version>
 ```

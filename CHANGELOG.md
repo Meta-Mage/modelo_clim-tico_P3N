@@ -7,6 +7,24 @@ En cada entrada:
 - **Clima exportado** dice si cambia el clima que M3N exporta por defecto para H3N.
 - **Pruebas** es el número de pruebas automáticas que pasan; "no consta" si no está documentado.
 
+## [4.10.0] — 2026-12-30
+
+- Fase: 5.2 (radiación por bandas y nubes).
+- Clima exportado: no cambia (todo lo de la 5.2 sigue sin conectar).
+- Pruebas: 403 (4 nuevas).
+- MENOR (NOMENCLATURA §3): capacidad nueva, sin conectar.
+
+### Añadido
+- `datos/hielo_ecrad/`: los cristales de hielo de Baum et al. 2014 (mezcla de 9 formas rugosas), del archivo de ecRad (ECMWF, Apache 2.0), con su licencia, procedencia y sha256. Forma aprobada por Carlos el 30/12/2026.
+- `fase52_optica_nubes.Hielo` y `radio_efectivo_hielo_um` (Sun 2001, sin el mínimo por latitud del IFS; aprobado por Carlos el 30/12/2026).
+- `herramientas/generar_optica_hielo.py` y sus tablas, `datos/optica_hielo_infrarrojo.npz` y `datos/optica_hielo_luz_grupos.npz`.
+- `--juego hielo` en `medir_dispersion_luz.py`, `medir_nubes_ir.py` y `medir_dispersion_ir.py`; `herramientas/medir_forma_hielo.py`.
+
+### Medido (sin conectar nada)
+- **Las nubes de hielo cumplen** el criterio de 2 W/m² fijado antes: peor, 1,59 en la luz y 0,97 en el infrarrojo.
+- La forma del cristal cambia el efecto neto bajo la nube entre −4,9 y +7,7 W/m².
+- **Limitación:** los datos acaban en 60 µm de radio y la fórmula da hasta ~100. Ninguna de las cuatro extensiones probadas cumplió, así que se corta en 60 (error de hasta 37,5 W/m² con cristales de 100 µm).
+
 ## [4.9.0] — 2026-12-30
 
 - Fase: 5.2 (radiación por bandas y nubes).

@@ -35,7 +35,9 @@ import medir_metodo_luz as ML        # noqa: E402
 JUEGOS = {"base": (0.2, {"despejado": (), "baja_100": ((850.0, 0.100, 10.0),), "baja_300": ((850.0, 0.300, 10.0),),
                          "media_50": ((500.0, 0.050, 10.0),)}),
           "validacion": (0.06, {"r5_200": ((850.0, 0.200, 5.0),), "r20_100": ((700.0, 0.100, 20.0),),
-                                "dos_nubes": ((850.0, 0.100, 10.0), (500.0, 0.050, 10.0))})}
+                                "dos_nubes": ((850.0, 0.100, 10.0), (500.0, 0.050, 10.0))}),
+          "hielo": (0.2, dict([("hielo_fina", ((250.0, 0.010, 20.0),)), ("hielo_media", ((250.0, 0.030, 30.0),)),
+                 ("hielo_gruesa", ((300.0, 0.150, 40.0),)), ("hielo_dos", ((250.0, 0.030, 25.0), (450.0, 0.080, 50.0)))]))}
 TRAMOS_NUBE = 160
 CAMPOS = ("arriba", "abajo")
 
@@ -46,9 +48,11 @@ def capa_nube(col, p):
 
 def gotas_banda(args):
     """Propiedades de las gotas en cada tramo de la banda ib: (tramos, 3)."""
-    ib, T, r_e, espectro = args
+    ib, T, r_e, espectro = args[:4]
     with np.load(espectro) as e:
         B, S = e["nu_bordes"], e["S"]
+    if args[4:] == ("hielo",):
+        return (ib, T, r_e), np.array(O.Hielo().propiedades(O.puntos_banda(*H.BANDAS_LUZ[ib], TRAMOS_NUBE), r_e)).T
     b = np.linspace(*H.BANDAS_LUZ[ib], TRAMOS_NUBE + 1)
     return (ib, T, r_e), np.array([O.optica_banda_luz(x, y, r_e, T, B, S, n_nu=1, n_radios=1000) for x, y in zip(b[:-1], b[1:])])
 
@@ -126,7 +130,7 @@ def tareas(a, cols, plan):
     todas = sorted({(c[0], c[2]) for lista in JUEGOS[a.juego][1].values() for c in lista})
     claves = sorted({(ib, float(cols[nc]["Tm"][capa_nube(cols[nc], p)]), r) for ib, nc in pend for p, r in todas})
     with ctx.Pool(a.hilos) as pool:
-        gotas = dict(pool.imap_unordered(gotas_banda, [(*k, os.path.join(a.luz, "espectro_s3n.npz")) for k in claves]))
+        gotas = dict(pool.imap_unordered(gotas_banda, [(*k, os.path.join(a.luz, "espectro_s3n.npz"), a.juego) for k in claves]))
     for ib in a.bandas:
         faltan = [nc for nc in cols if (ib, nc) in pend]
         if not faltan:
@@ -220,8 +224,8 @@ def main():
     ap.add_argument("--salida", default=None, help="por defecto, outputs/dispersion_luz (o ..._validacion)")
     ap.add_argument("--bandas", type=int, nargs="*", default=list(range(len(H.BANDAS_LUZ))))
     ap.add_argument("--columnas", nargs="*", default=["ref", "tropical", "polar"])
-    ap.add_argument("--gotas", default=os.path.join(AQUI, "datos", "optica_gotas_luz_grupos.npz"),
-                    help="la tabla de las gotas (por banda: datos/optica_gotas_luz.npz)")
+    ap.add_argument("--gotas", default=None,
+                    help="la tabla de las gotas (por banda: datos/optica_gotas_luz.npz); por defecto, optica_gotas_luz_grupos o optica_hielo_luz_grupos")
     ap.add_argument("--salto", type=int, default=1, help="usa uno de cada SALTO numeros de onda (su error se mide con el "
                     "juego base, frente a la referencia completa)")
     ap.add_argument("--hilos", type=int, default=10)
@@ -241,7 +245,8 @@ def main():
                 p[1] = None
                 print(f"  banda {clave[0]:2d}, {clave[1]}: {(time.time() - t0) / 60:.1f} min", flush=True)
     S0 = P.S3N_LUMINOSIDAD / (4 * np.pi * P.SEMIEJE_MAYOR ** 2)
-    L = informe(a, cols, LT.TablasLuz(a.tablas), O.TablaGotas(a.gotas), S0)
+    L = informe(a, cols, LT.TablasLuz(a.tablas), O.TablaGotas(a.gotas or os.path.join(
+        AQUI, "datos", f"optica_{'hielo' if a.juego == 'hielo' else 'gotas'}_luz_grupos.npz")), S0)
     print("\n".join(L))
     with open(os.path.join(a.salida, "informe.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
